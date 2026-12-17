@@ -1,0 +1,31 @@
+{
+  "name": "stringlab-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "reader:build": "tsc -p tsconfig.reader.json && vite build --config vite.reader.ts",
+    "reader:test": "playwright test --config playwright.reader.ts",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@coderline/alphatab": "1.9.0",
+    "lucide-react": "0.544.0",
+    "midi-file": "^1.2.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.4",
+    "vitest": "^3.2.4"
+  }
+}
