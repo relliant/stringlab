@@ -1,0 +1,123 @@
+.reader-sheet {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  background: #fdfbf6;
+  color: #292623;
+}
+.reader-engraving {
+  position: relative;
+  min-width: 320px;
+}
+.reader-current,
+.reader-loop,
+.reader-needle {
+  position: absolute;
+  pointer-events: none;
+}
+.reader-current {
+  background: rgba(227, 72, 63, 0.07);
+}
+.reader-loop {
+  background: rgba(224, 160, 79, 0.18);
+  border-top: 2px solid #c88942;
+  z-index: 1;
+}
+.reader-needle {
+  width: 2px;
+  background: #e3483f;
+  z-index: 3;
+}
+.reader-message {
+  padding: 12px 24px;
+  color: #765b52;
+}
+.reader-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(31em, 100%), 1fr));
+  gap: 14px;
+  padding: 20px 24px;
+}
+.reader-guide {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: #806f60;
+}
+.reader-bar {
+  position: relative;
+  min-width: 0;
+  padding: 0.9em 1.6em;
+  border: 1px solid #ded7cb;
+  border-radius: 6px;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 12em;
+}
+.reader-bar.is-current {
+  background: rgba(227, 72, 63, 0.07);
+  border-color: #f1b6ad;
+}
+.reader-bar-heading {
+  color: #776e64;
+  font-size: 0.8em;
+  margin-bottom: 2.7em;
+}
+.reader-staff {
+  position: relative;
+  height: 6.8em;
+  margin: 0 0.75em 2em 0.35em;
+  border-right: 1px solid #726a60;
+}
+.reader-staff .reader-loop {
+  top: -12%;
+  height: 124%;
+}
+.reader-string {
+  position: absolute;
+  width: 100%;
+  border-top: 1px solid #968c80;
+}
+.reader-pulse {
+  position: absolute;
+  height: 100%;
+  border-left: 1px dashed #ded3c5;
+}
+.reader-pulse span {
+  color: #857c72;
+  position: absolute;
+  top: calc(100% + 0.9em);
+  transform: translateX(-50%);
+  font-size: 0.78em;
+}
+.reader-tone {
+  position: absolute;
+  height: 3px;
+  background: #dab598;
+  border-right: 3px solid #fdfbf6;
+  transform: translateY(-1px);
+}
+.reader-note {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -44%);
+  background: #fdfbf6;
+  color: #292623;
+  line-height: 1;
+  font-weight: 600;
+  padding: 1px 3px;
+}
+.reader-note:hover {
+  color: #c32d29;
+}
+.reader-chord {
+  position: absolute;
+  bottom: calc(100% + 0.75em);
+  white-space: nowrap;
+  font-weight: 600;
+}
+.reader-unplaced {
+  margin-top: 10px;
+  color: #995a36;
+  font-size: 0.84em;
+}

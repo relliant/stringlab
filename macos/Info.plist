@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.stringlab.reader</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>StringLabReader</string>
+  <key>CFBundleDisplayName</key><string>拾弦读谱</string>
+  <key>CFBundleName</key><string>拾弦读谱</string>
+  <key>CFBundleIconFile</key><string>Reader.icns</string>
+  <key>CFBundleShortVersionString</key><string>1.2.0</string>
+  <key>CFBundleVersion</key><string>3</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>吉他曲谱</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array>
+      <string>com.adobe.pdf</string><string>public.midi-audio</string><string>public.json</string><string>public.plain-text</string>
+      <string>public.xml</string><string>local.stringlab.gp5</string><string>local.stringlab.musicxml</string>
+    </array>
+  </dict></array>
+  <key>UTImportedTypeDeclarations</key><array>
+    <dict><key>UTTypeIdentifier</key><string>local.stringlab.gp5</string><key>UTTypeDescription</key><string>Guitar Pro 5</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>gp5</string></array></dict></dict>
+    <dict><key>UTTypeIdentifier</key><string>local.stringlab.musicxml</string><key>UTTypeDescription</key><string>MusicXML</string>
+    <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>musicxml</string></array></dict></dict>
+  </array>
+</dict></plist>

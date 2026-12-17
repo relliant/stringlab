@@ -1,0 +1,140 @@
+.reader-chords,
+.reader-fingerboard {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  background: #fbfaf8;
+  color: #443a35;
+  border-top: 1px solid #e8e1dc;
+  font-family: inherit;
+}
+.reader-chords {
+  min-height: 112px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 18px;
+}
+.reader-chords-heading,
+.reader-board-heading {
+  display: flex;
+  gap: 6px;
+}
+.reader-chords-heading {
+  flex: 0 0 auto;
+  flex-direction: column;
+}
+.reader-chords-heading strong,
+.reader-board-heading strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+.reader-chords-heading span,
+.reader-board-heading span {
+  color: #a2948b;
+  font-size: 11px;
+}
+.reader-chord-list {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.reader-chord-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 94px;
+  flex: 0 0 auto;
+  padding: 3px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.reader-chord-card.is-active {
+  background: #fff5f2;
+  border-color: #f1d2cc;
+}
+.reader-chord-svg {
+  width: 82px;
+  height: 84px;
+  color: #8f7d72;
+  flex: 0 0 auto;
+}
+.reader-chord-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 55px;
+}
+.reader-chord-copy span,
+.reader-chord-copy small,
+.reader-chord-empty {
+  font-size: 11px;
+  color: #a2948b;
+}
+.reader-chord-copy strong {
+  font-size: 18px;
+  line-height: 1.1;
+  color: #51443d;
+}
+.is-active .reader-chord-copy strong {
+  color: #e3483f;
+}
+.reader-fingerboard {
+  min-height: 126px;
+  padding: 6px 18px 4px;
+}
+.reader-board-heading {
+  align-items: baseline;
+  justify-content: space-between;
+}
+.reader-fingerboard svg {
+  display: block;
+  width: 100%;
+  height: 98px;
+}
+.reader-unassigned {
+  font-size: 11px;
+  color: #a25348;
+  padding: 2px 0 4px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .reader-chords {
+    gap: 8px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .reader-chords-heading {
+    width: 48px;
+  }
+  .reader-chord-card {
+    padding-left: 5px;
+    padding-right: 5px;
+    gap: 4px;
+  }
+  .reader-fingerboard {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
+@media (max-height: 799px) {
+  .reader-chords {
+    min-height: 96px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+  .reader-chord-card {
+    height: 88px;
+  }
+  .reader-chord-svg {
+    height: 78px;
+  }
+  .reader-fingerboard {
+    min-height: 108px;
+  }
+  .reader-fingerboard svg {
+    height: 80px;
+  }
+}
