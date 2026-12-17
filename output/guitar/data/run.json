@@ -1,0 +1,116 @@
+{
+  "status": {
+    "phrase_ranker": true,
+    "attack_model": true,
+    "polyphonic_model": true,
+    "string_model": true,
+    "string_context_model": true,
+    "drive_model": true,
+    "qwen": true,
+    "demucs": true,
+    "limit": 500,
+    "free_gb": 11.2
+  },
+  "options": {
+    "mode": "auto",
+    "tuning": [
+      64,
+      59,
+      55,
+      50,
+      45,
+      40
+    ],
+    "capo": 0,
+    "bpm": null,
+    "meter": 4,
+    "offset": null,
+    "separate": true,
+    "string_model": true,
+    "polyphonic_model": true,
+    "video_offset": null,
+    "corners": [],
+    "reference_fret": 0,
+    "span": 12,
+    "section": null
+  },
+  "trace": [
+    [
+      0.13,
+      0,
+      "等待分析"
+    ],
+    [
+      0.64,
+      4,
+      "解码音视频"
+    ],
+    [
+      10.21,
+      14,
+      "载入六轨吉他分离模型"
+    ],
+    [
+      10.72,
+      16,
+      "分离吉他音轨 · CPU"
+    ],
+    [
+      50.02,
+      24,
+      "分离吉他音轨 · CPU"
+    ],
+    [
+      73.71,
+      35,
+      "正在加载音符模型"
+    ],
+    [
+      74.21,
+      40,
+      "加载 Basic Pitch ONNX 模型"
+    ],
+    [
+      75.22,
+      45,
+      "转录吉他音轨"
+    ],
+    [
+      75.73,
+      54,
+      "转录吉他音轨"
+    ],
+    [
+      76.23,
+      58,
+      "转录吉他音轨"
+    ],
+    [
+      76.73,
+      62,
+      "转录吉他音轨"
+    ],
+    [
+      77.24,
+      67,
+      "转录吉他音轨"
+    ],
+    [
+      77.74,
+      71,
+      "转录吉他音轨"
+    ],
+    [
+      78.24,
+      75,
+      "根据泛音和衰减辨别琴弦"
+    ],
+    [
+      78.75,
+      77,
+      "估算演奏技巧"
+    ]
+  ],
+  "sha": "645ec335a8a985099f5180362cf99311676f309d33ce15151160a878e2d39aa5",
+  "elapsed": 79.38
+}
