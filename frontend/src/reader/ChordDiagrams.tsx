@@ -253,6 +253,7 @@ function activeNotes(index: NoteIndex, beat: number): Mark[] {
 export function Fingerboard({ part, beat }: { part: Part; beat: number }) {
   const index = useMemo(() => buildNoteIndex(part.notes), [part.notes])
   const playing = activeNotes(index, beat)
+  const hasMutes = useMemo(() => part.notes.some((n) => n.technique), [part.notes])
   const valid = playing.filter(
     (n) =>
       n.string !== null &&
@@ -278,6 +279,12 @@ export function Fingerboard({ part, beat }: { part: Part; beat: number }) {
     <section className="reader-fingerboard" aria-label="动态指板">
       <div className="reader-board-heading">
         <strong>动态指板</strong>
+        {hasMutes && (
+          <span className="reader-articulations">
+            <span><b className="dead">X</b> 刮弦闷音</span>
+            <span><b className="palm_mute">P.M.</b> 掌根制音</span>
+          </span>
+        )}
         <span>
           {part.inferred ? '参考指法 · ' : ''}
           {part.capo ? `变调夹 ${part.capo} 品` : '原调'}
@@ -307,7 +314,9 @@ export function Fingerboard({ part, beat }: { part: Part; beat: number }) {
             )}
             {i > 0 &&
               (start + i) % 12 === 0 &&
-              [37, 73].map((y) => <circle key={y} cx={noteX(start + i)} cy={y} r="3" fill="#a38872" />)}
+              [37, 73].map((y) => (
+                <circle key={y} cx={noteX(start + i)} cy={y} r="3" fill="#a38872" />
+              ))}
             {i > 0 && (
               <text x={noteX(start + i)} y="113" textAnchor="middle" fontSize="9" fill="#8d817a">
                 {start + i}
@@ -330,32 +339,57 @@ export function Fingerboard({ part, beat }: { part: Part; beat: number }) {
             />
           </g>
         ))}
-        {valid.map((note, i) => (
-          <g key={i}>
-            <circle
-              cx={noteX(note.fret!)}
-              cy={stringY(note.string! - 1)}
-              r="8"
-              fill="#e3483f"
-              stroke="#fff6ed"
-              strokeWidth="1"
-            />
-            <text
-              x={noteX(note.fret!)}
-              y={stringY(note.string! - 1) + 3}
-              textAnchor="middle"
-              fontSize="8"
-              fill="white"
-            >
-              {pitchName(note.pitch).replace(/-?\d+$/, '')}
-            </text>
-            <title>{`${note.string}弦 ${note.fret === 0 ? '空弦' : `${note.fret}品`} ${pitchName(note.pitch)}`}</title>
-          </g>
-        ))}
+        {valid.map((note, i) => {
+          const y = stringY(note.string! - 1)
+          const dead = note.technique === 'dead',
+            palm = note.technique === 'palm_mute'
+          const pos = note.fret === 0 ? '空弦' : `${note.fret}品`
+          const label = dead
+            ? 'X 闷音'
+            : `${pos} ${pitchName(note.pitch)}${palm ? ' P.M. 掌根制音' : ''}`
+          return (
+            <g key={i} data-technique={note.technique} transform={`translate(0 ${y})`}>
+              <title>{`${note.string}弦 ${label}`}</title>
+              {note.technique && (
+                <g className={`reader-articulation ${note.technique}`}>
+                  <rect x="25" y="-7" width="29" height="14" rx="4" fill="currentColor" />
+                  <text
+                    x="39.5"
+                    y="3.5"
+                    textAnchor="middle"
+                    fontWeight="bold"
+                    fontSize={dead ? 12 : 10}
+                    fill="white"
+                  >
+                    {dead ? 'X' : 'P.M.'}
+                  </text>
+                </g>
+              )}
+              {!dead && (
+                <g transform={`translate(${noteX(note.fret!)} 0)`}>
+                  <circle
+                    r="8"
+                    fill={palm ? '#ac610c' : '#e3483f'}
+                    stroke="#fff6ed"
+                    strokeWidth="1"
+                  />
+                  <text y="3" textAnchor="middle" fontSize="8" fill="white">
+                    {pitchName(note.pitch).replace(/-?\d+$/, '')}
+                  </text>
+                </g>
+              )}
+            </g>
+          )
+        })}
       </svg>
       {unassigned.length > 0 && (
         <div className="reader-unassigned">
-          弦品待定：{unassigned.map((n) => pitchName(n.pitch)).join('、')}
+          弦品待定：
+          {unassigned
+            .map((n) =>
+              n.technique === 'dead' ? 'X 闷音' : pitchName(n.pitch) + (n.technique ? ' P.M.' : ''),
+            )
+            .join('、')}
         </div>
       )}
     </section>

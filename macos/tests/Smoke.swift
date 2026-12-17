@@ -1,5 +1,6 @@
 // Compiled into a separate smoke-test bundle only. No accessibility or screen capture permissions.
 import AppKit
+import AVFoundation
 import WebKit
 
 final class Smoke {
@@ -24,6 +25,36 @@ final class Smoke {
         if let bytes=image.tiffRepresentation, let bitmap=NSBitmapImageRep(data:bytes) {
             try bitmap.representation(using:.png,properties:[:])!.write(to:folder.appendingPathComponent(name+".png"))
         }
+    }
+    @MainActor func checkMutes(_ ext: String) async throws {
+        // Check the actual WKWebView -> Swift number arrays, not only the JS model.
+        guard let sequence = Mirror(reflecting: app.player).children.first(where: { $0.label == "sequence" })?.value as? AVAudioSequencer else {
+            throw ReaderError("闷音测试未生成播放序列")
+        }
+        let counts = sequence.tracks.map { track in
+            var count = 0
+            track.enumerateEvents(in: AVBeatRange(start: 0, length: 5)) { event, _, _ in
+                if event is AVMIDINoteEvent { count += 1 }
+            }
+            return count
+        }
+        // Five X marks, including one simultaneous pair. Four P.M. attacks, five ordinary notes.
+        guard counts.count == 4, counts[0] == 5, counts[2] == 4, counts[3] == 4 else {
+            throw ReaderError("闷音轨事件错误：\(counts)")
+        }
+        app.player.seek(3.05); app.tick(); try await wait(0.3)
+        guard try await js("document.querySelectorAll('.reader-fingerboard [data-technique=dead] circle').length") == "0",
+              try await js("document.querySelector('.reader-fingerboard [data-technique=dead] title')?.textContent") == "3弦 X 闷音",
+              try await js("document.querySelector('.reader-fingerboard [data-technique=palm_mute] title')?.textContent") == "6弦 3品 G2 P.M. 掌根制音" else {
+            throw ReaderError("动态指板闷音标注错误")
+        }
+        try await snap("mutes-" + ext)
+        app.player.seek(0); app.tick()
+        _ = try await js("document.querySelector('.play').click()")
+        try await wait(1.75)
+        guard app.player.playing, app.player.beat > 2 else { throw ReaderError("闷音测试未播放") }
+        app.player.pause(); app.tick()
+        print("MUTES OK", ext, counts)
     }
     @MainActor func checkMixer(_ id: String, _ directory: URL) async throws {
         guard abs(app.player.firstBeat - 0.188291) < 0.00001 else { throw ReaderError("工程首拍偏移丢失") }
@@ -131,6 +162,9 @@ final class Smoke {
                 try await snap("mac-"+url.pathExtension)
                 app.player.seek(1.5)
                 guard abs(app.player.beat-1.5)<0.02 else { throw ReaderError("定位失败") }
+                if ["Mutes.json", "Mutes.gp5"].contains(url.lastPathComponent) {
+                    try await checkMutes(url.pathExtension)
+                }
                 if url.lastPathComponent == "Style-Lead.json" {
                     try await checkMixer(id, url.deletingLastPathComponent())
                 }

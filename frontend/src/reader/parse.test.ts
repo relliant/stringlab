@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseMidi, writeMidi, type MidiEvent } from 'midi-file'
 import { parsePiece } from './parse'
+import { playbackRow } from './bridge'
 
 const sample = (name: string) =>
   readFileSync(
@@ -24,6 +25,62 @@ describe('parsePiece', () => {
     expect(piece.tempos[0].bpm).toBeCloseTo(60 / (source.beats[1] - source.beats[0]))
     expect(parseMidi(piece.midi).tracks.length).toBe(2)
     expect(parsePiece('mid', piece.midi).parts[0].notes).toHaveLength(source.notes.length)
+  })
+  it.each(['gp5', 'json'])('separates X and palm mute from pitched MIDI in %s', (ext) => {
+    const piece = parsePiece(
+      ext,
+      readFileSync(new URL(`../../reader-e2e/fixtures/Mutes.${ext}`, import.meta.url)),
+    )
+    const notes = piece.parts[0].notes
+    expect(notes.filter((n) => n.technique === 'dead')).toHaveLength(5)
+    expect(notes.filter((n) => n.technique === 'palm_mute')).toHaveLength(4)
+    expect(notes.slice(0, 3).map(playbackRow)).toEqual([
+      [0, 0.5, 55, expect.any(Number), 0],
+      [1, 0.25, 3, ext === 'gp5' ? 63 : 64, 1],
+      [2, 1, 47, expect.any(Number), 2],
+    ])
+    // Beats 4 and 5 contain an ordinary G3 alongside X and P.M. with the same stored pitch.
+    const ons = parseMidi(piece.midi).tracks.flatMap((track) =>
+      track.flatMap((e) => (e.type === 'noteOn' && e.velocity > 0 ? [e.noteNumber] : [])),
+    )
+    expect(ons).toEqual([55, 64, 55, 55, 57])
+    if (ext === 'gp5') {
+      const original = piece.alpha!.tracks[0].staves[0].bars.flatMap((bar) =>
+        bar.voices.flatMap((v) => v.beats.flatMap((b) => b.notes)),
+      )
+      expect(original.filter((n) => n.isDead)).toHaveLength(5)
+      expect(original.filter((n) => n.isPalmMute).length).toBeGreaterThanOrEqual(4)
+    }
+  })
+  it('keeps a tempo map for X-only JSON and treats unrelated techniques as pitched notes', () => {
+    const source = JSON.parse(sample('json').toString())
+    const parse = (technique: string) =>
+      parsePiece(
+        'json',
+        new TextEncoder().encode(
+          JSON.stringify({
+            ...source,
+            notes: [
+              {
+                beat: 0,
+                length: 1,
+                string: 3,
+                fret: 0,
+                pitch: source.tuning[2] + source.capo,
+                technique,
+              },
+            ],
+          }),
+        ),
+      )
+    const dead = parseMidi(parse('dead').midi).tracks.flat()
+    expect(dead.some((e) => e.type === 'setTempo')).toBe(true)
+    expect(dead.some((e) => e.type === 'noteOn')).toBe(false)
+    expect(
+      parseMidi(parse('vibrato').midi)
+        .tracks.flat()
+        .some((e) => e.type === 'noteOn'),
+    ).toBe(true)
   })
   it('keeps negative recording origins separate from video offsets and MIDI timing', () => {
     const source = JSON.parse(sample('json').toString())
@@ -151,6 +208,8 @@ describe('parsePiece', () => {
       { duration: 1e9 },
       { chords: [{ beat: -1, name: 'C' }] },
       { notes: [{ beat: 0, length: 1, pitch: 64, string: 1, fret: 2 }] },
+      { notes: [{ beat: 0, length: 1, pitch: 64, technique: 'dead' }] },
+      { notes: [{ beat: 0, length: 1, pitch: 66, string: 1, fret: 2, technique: 'dead' }] },
     ]) {
       expect(() =>
         parsePiece('json', new TextEncoder().encode(JSON.stringify({ ...source, ...invalid }))),

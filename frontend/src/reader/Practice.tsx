@@ -23,7 +23,7 @@ import { HeartButton } from './Library'
 import { ChordDiagrams, Fingerboard } from './ChordDiagrams'
 import { Sheet } from './Sheet'
 import { Mixer } from './Mixer'
-import { format, indexAt, send, type Book, type Document, type Event } from './bridge'
+import { format, indexAt, playbackRow, send, type Book, type Document, type Event } from './bridge'
 import type { Loop, Piece } from './model'
 
 function useMessages(id: string) {
@@ -252,7 +252,7 @@ function Player({ piece, book: b }: { piece: Piece; book: Book }) {
     if (piece.parts.length > 1)
       send('part', {
         id,
-        notes: part.notes.map((n) => [n.beat, n.length, n.pitch, n.velocity ?? 96]),
+        notes: part.notes.map(playbackRow),
       })
   }, [id, piece, part])
   useEffect(() => {

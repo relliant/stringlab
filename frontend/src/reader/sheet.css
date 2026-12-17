@@ -107,6 +107,25 @@
   font-weight: 600;
   padding: 1px 3px;
 }
+.reader-tone[data-technique='dead'] {
+  background: none;
+  border: 0;
+}
+.reader-tone[data-technique='dead'] .reader-note {
+  color: #a43745;
+  font-weight: 800;
+}
+.reader-palm-label,
+.reader-tone[data-technique='palm_mute'] .reader-note {
+  color: #874600;
+  background: #ffe5b4;
+  border-bottom: 2px solid #b8771c;
+  border-radius: 3px;
+}
+.reader-palm-label {
+  margin-left: 1em;
+  padding: 0 0.35em;
+}
 .reader-note:hover {
   color: #c32d29;
 }

@@ -11,6 +11,7 @@ done
 work=$(mktemp -d -t stringlab-compile)
 mkdir -p "$work/Reader.iconset"
 xcrun swift Icon.swift "$work/Reader.iconset"
+xcrun swift Scratch.swift "$work/Scratch.wav"
 iconutil -c icns "$work/Reader.iconset" -o "$work/Reader.icns"
 flags=(-swift-version 5 -target arm64-apple-macosx13.0)
 if [[ ${SMOKE:-0} == 1 ]]; then flags+=(-D SMOKE tests/Smoke.swift); else flags+=(-O); fi
@@ -24,6 +25,6 @@ if [[ ${SMOKE:-0} == 1 ]]; then
 fi
 cp "$work/StringLabReader" "$app/Contents/MacOS/"
 mkdir "$app/Contents/Resources"
-cp -R "$resources/Web" "$resources/Licenses" "$resources/Examples" "$resources/sonivox.sf2" "$work/Reader.icns" "$app/Contents/Resources/"
+cp -R "$resources/Web" "$resources/Licenses" "$resources/Examples" "$resources/sonivox.sf2" "$work/Scratch.wav" "$work/Reader.icns" "$app/Contents/Resources/"
 codesign --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"

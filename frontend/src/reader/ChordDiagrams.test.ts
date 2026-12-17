@@ -79,6 +79,23 @@ describe('动态指板', () => {
     expect(html).toContain('弦品待定：C7')
     expect(html).toContain('F♯4')
   })
+  it('同拍区分 X、掌根制音和真实空弦，不把 X 的占位音高显示成按弦点', () => {
+    const mixed: Part = {
+      ...part,
+      notes: [
+        { beat: 0, length: 1, string: 1, fret: 0, pitch: 64 },
+        { beat: 0, length: 0.25, string: 3, fret: 0, pitch: 55, technique: 'dead' },
+        { beat: 0, length: 0.5, string: 5, fret: 2, pitch: 47, technique: 'palm_mute' },
+      ],
+    }
+    const html = boardHtml(mixed, 0)
+    expect(html).toContain('1弦 空弦 E4')
+    expect(html).toContain('3弦 X 闷音')
+    expect(html).not.toContain('3弦 空弦')
+    expect(html).toContain('5弦 2品 B2 P.M. 掌根制音')
+    expect(boardHtml(mixed, 0.25)).not.toContain('3弦 X')
+    expect(boardHtml(mixed, 0.5)).not.toContain('5弦 2品')
+  })
   it('按半开区间处理起音、结束、暂停位置与跳转', () => {
     const p = { ...part, notes }
     expect(boardHtml(p, 1)).toContain('2弦 23品')

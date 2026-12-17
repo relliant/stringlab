@@ -59,7 +59,7 @@ function Preview({ book }: { book: Book }) {
         <b>{book.title}</b>
         {notes.length > 0 ? (
           <div className="tab-fragment">
-            {notes.map(([at, s, f], i) => (
+            {notes.map(([at, s, f, dead], i) => (
               <i
                 key={i}
                 style={{
@@ -67,7 +67,7 @@ function Preview({ book }: { book: Book }) {
                   top: `${(s - 1) * 20}%`,
                 }}
               >
-                {f}
+                {dead ? 'X' : f}
               </i>
             ))}
           </div>

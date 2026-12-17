@@ -6,6 +6,8 @@ export type Mark = {
   length: number
   pitch: number
   velocity?: number
+  // For X, fret and pitch are file placeholders, never a playable open string.
+  technique?: 'dead' | 'palm_mute'
   string: number | null
   fret: number | null
 }

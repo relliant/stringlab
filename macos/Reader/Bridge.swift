@@ -98,7 +98,7 @@ extension App {
                 do {
                     player.onError = { [weak self] in self?.error("播放失败：" + $0.localizedDescription) }
                     try player.load(data:data, clicks:clicks, end:end, mediaStart: message["mediaStart"] as? Double ?? 0,
-                                    settings:item.mix ?? PracticeMix())
+                                    settings:item.mix ?? PracticeMix(), muted:message["muted"] as? [[Double]] ?? [])
                     let missing = Voice.allCases.filter { player.mix[$0].bookmark != nil && !player.available($0) }
                     if !missing.isEmpty {
                         self.error(missing.map(\.title).joined(separator:"、") + "无法读取，请在「混音」中重新定位。")

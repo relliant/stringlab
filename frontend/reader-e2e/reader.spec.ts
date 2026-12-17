@@ -189,6 +189,56 @@ test('三路混音、首拍校准和失效分轨', async ({ page }, info) => {
   expect(messages.some((m: { cmd: string }) => m.cmd === 'seek')).toBeFalsy()
 })
 
+for (const ext of ['json', 'gp5'])
+  test(`${ext} 区分刮弦、掌根制音和空弦`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 850, height: 615 })
+    const item = sample('mutes', ext, '闷音对照')
+    await deliver(page, {
+      kind: 'load',
+      item,
+      ticket: item.id,
+      batch: false,
+      source: bytes(`frontend/reader-e2e/fixtures/Mutes.${ext}`),
+    })
+    if (ext === 'json') {
+      await expect(page.locator('.reader-tone[data-technique=dead] .reader-note')).toHaveText(
+        Array(5).fill('X'),
+      )
+      await expect(page.locator('.reader-tone[data-technique=palm_mute] .reader-note')).toHaveText([
+        '2',
+        '3',
+        '0',
+        '0',
+      ])
+      await expect(page.locator('.reader-palm-label')).toHaveCount(2)
+      await expect(page.locator('.reader-note').first()).toHaveText('0')
+    } else await expect(page.locator('.reader-current')).toBeVisible()
+    const { muted, preview } = await page.evaluate(() =>
+      Reflect.get(window, 'messages').find((m: { cmd: string }) => m.cmd === 'accepted'),
+    )
+    expect(muted).toHaveLength(9)
+    expect(muted[0]).toEqual([1, 0.25, 3, expect.any(Number), 1])
+    expect(muted[1]).toEqual([2, 1, 47, expect.any(Number), 2])
+    await deliver(page, { kind: 'time', id: item.id, beat: 3, playing: true })
+    const board = page.locator('.reader-fingerboard')
+    await expect(board.locator('[data-technique=dead] text')).toHaveText('X')
+    await expect(board.locator('[data-technique=dead] circle')).toHaveCount(0)
+    await expect(board.locator('[data-technique=palm_mute] title')).toHaveText(
+      '6弦 3品 G2 P.M. 掌根制音',
+    )
+    await expect(board.locator('[data-technique=palm_mute] circle')).toHaveCount(1)
+    const legend = await board.locator('.reader-articulations').boundingBox()
+    const neck = await board.locator('svg').boundingBox()
+    expect(legend!.x + legend!.width).toBeLessThanOrEqual(neck!.x)
+    await page.screenshot({ path: info.outputPath(`mutes-${ext}.png`) })
+    await deliver(page, { kind: 'time', id: item.id, beat: 4, playing: false })
+    await expect(board.locator('[data-technique=dead]')).toHaveCount(2)
+    await deliver(page, { kind: 'library', items: [{ ...item, preview }] })
+    await deliver(page, { kind: 'home', search: false })
+    await expect(page.locator('.card .tab-fragment i').first()).toHaveText('0')
+    await expect(page.locator('.card .tab-fragment i').nth(1)).toHaveText('X')
+  })
+
 test('多轨、MIDI、MusicXML、JSON 和坏文件恢复', async ({ page }, info) => {
   for (const kind of ['gp5', 'mid', 'json', 'musicxml']) {
     const source = bytes(
@@ -214,6 +264,18 @@ test('多轨、MIDI、MusicXML、JSON 和坏文件恢复', async ({ page }, info
           ),
         )
         .toBe(2)
+      const rows = await page.evaluate(
+        () =>
+          Reflect.get(window, 'messages')
+            .filter((m: { cmd: string }) => m.cmd === 'part')
+            .at(-1).notes,
+      )
+      expect(rows).toHaveLength(33)
+      expect(rows.filter((row: number[]) => row[4] === 0)).toHaveLength(31)
+      expect(rows.filter((row: number[]) => row[4] === 1)).toEqual([
+        [61, 0.25, 1, 47, 1],
+        [61.5, 0.25, 1, 47, 1],
+      ])
     }
     if (kind === 'gp5' || kind === 'musicxml')
       await expect(page.locator('.reader-current')).toBeVisible()

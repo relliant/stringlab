@@ -10,6 +10,11 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 const fraction = (beat: number, bar: Bar) =>
   clamp((beat - bar.beat) / Math.max(0.001, bar.end - bar.beat), 0, 1)
 
+function noteName(n: Mark) {
+  if (n.technique === 'dead') return 'X 闷音 · 无固定音高'
+  return pitchName(n.pitch) + (n.technique === 'palm_mute' ? ' · P.M. 掌根制音' : '')
+}
+
 function tabLayout(bars: Bar[], part: Part) {
   const groups = bars.map((bar) => ({ bar, notes: [] as Mark[], chords: [] as Part['chords'] }))
   for (const note of part.notes) groups[indexAt(bars, note.beat)].notes.push(note)
@@ -46,14 +51,15 @@ const TabLines = memo(function TabLines({ group }: { group: ReturnType<typeof ta
         return n.string && n.fret !== null ? (
           <span
             className="reader-tone"
+            data-technique={n.technique}
             key={j}
             style={{ left: `${x}%`, width: `${length}%`, top: `${(n.string - 1) * 20}%` }}
           >
             <span
               className="reader-note"
-              title={`${pitchName(n.pitch)} · ${+n.length.toFixed(3)} 拍 · 第 ${+(n.beat - bar.beat + 1).toFixed(3)} 拍`}
+              title={`${noteName(n)} · ${+n.length.toFixed(3)} 拍 · 第 ${+(n.beat - bar.beat + 1).toFixed(3)} 拍`}
             >
-              {n.fret}
+              {n.technique === 'dead' ? 'X' : n.fret}
             </span>
           </span>
         ) : null
@@ -245,6 +251,9 @@ export function Sheet({ piece, part, bar, beat, loop, zoom, notation, follow, se
               >
                 <div className="reader-bar-heading">
                   第 {i + 1} 小节 · {b.numerator}/{b.denominator}
+                  {notes.some((n) => n.technique === 'palm_mute') && (
+                    <span className="reader-palm-label">P.M. 掌根制音</span>
+                  )}
                 </div>
                 <div className="reader-staff">
                   {loop && b.end > loop[0] && b.beat < loop[1] && (
@@ -262,7 +271,7 @@ export function Sheet({ piece, part, bar, beat, loop, zoom, notation, follow, se
                   <div className="reader-unplaced">
                     弦品待定：
                     {other
-                      .map((n) => `${pitchName(n.pitch)}（第 ${+(n.beat - b.beat + 1).toFixed(2)} 拍）`)
+                      .map((n) => `${noteName(n)}（第 ${+(n.beat - b.beat + 1).toFixed(2)} 拍）`)
                       .join('、')}
                   </div>
                 )}

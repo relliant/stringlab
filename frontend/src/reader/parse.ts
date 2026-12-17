@@ -16,7 +16,7 @@ type ScoreJson = {
   beats?: number[]
   tuning: number[]
   capo: number
-  notes: Mark[]
+  notes: (Omit<Mark, 'technique'> & { technique?: string | null })[]
   chords: Harmony[]
 }
 
@@ -91,6 +91,8 @@ function midiFromParts(parts: Part[], tempos: Piece['tempos'], bars: Bar[]): Uin
         { tick: 0, order: 0, event: { deltaTime: 0, meta: true, type: 'trackName', text: part.name } },
       ]
       for (const n of part.notes) {
+        // The two muted articulations are sent separately to the native samplers.
+        if (n.technique) continue
         const start = Math.max(0, Math.round(n.beat * PPQ)),
           end = Math.max(start + 1, Math.round((n.beat + n.length) * PPQ))
         events.push({
@@ -169,7 +171,7 @@ function fromJson(value: unknown): Piece {
     )
   )
     throw new Error('无效的和弦')
-  const notes = s.notes.map((n) => {
+  const notes = s.notes.map((n): Mark => {
     if (
       !n ||
       !Number.isFinite(n.beat) ||
@@ -196,9 +198,12 @@ function fromJson(value: unknown): Piece {
       (!Number.isInteger(n.velocity) || n.velocity < 1 || n.velocity > 127)
     )
       throw new Error('无效的音符力度')
+    if (n.technique === 'dead' && (!n.string || n.fret !== 0))
+      throw new Error('X 闷音需要指定琴弦和零品占位')
     return {
       beat: n.beat,
       length: n.length,
+      technique: n.technique === 'dead' || n.technique === 'palm_mute' ? n.technique : undefined,
       pitch: n.pitch,
       string: n.string ?? null,
       fret: n.fret ?? null,
@@ -389,7 +394,24 @@ function fromAlpha(bytes: Uint8Array): Piece {
     new alphaTab.Settings(),
     new alphaTab.midi.AlphaSynthMidiFileHandler(file, true),
   )
-  generator.generate()
+  // alphaTab otherwise generates a pitched note even for X. Exclude only those
+  // attacks destined for separate samplers, not their whole beat (or other
+  // strings playing the same pitch). Keep the tempo, repeats and normal effects.
+  const mutedBeats = new Map<alphaTab.model.Beat, alphaTab.model.Note[]>()
+  for (const track of score.tracks)
+    for (const staff of track.staves)
+      for (const bar of staff.bars)
+        for (const voice of bar.voices)
+          for (const beat of voice.beats) {
+            if (!beat.notes.some((n) => n.isDead || n.isPalmMute)) continue
+            mutedBeats.set(beat, beat.notes)
+            beat.notes = beat.notes.filter((n) => !n.isDead && !n.isPalmMute)
+          }
+  try {
+    generator.generate()
+  } finally {
+    for (const [beat, notes] of mutedBeats) beat.notes = notes
+  }
   const lookup = generator.tickLookup.masterBars
   const bars: Bar[] = lookup.map((b) => ({
     beat: b.start / PPQ,
@@ -453,8 +475,10 @@ function fromAlpha(bytes: Uint8Array): Piece {
                   beat: at,
                   length,
                   pitch: note.realValue,
+                  technique: note.isDead ? 'dead' : note.isPalmMute ? 'palm_mute' : undefined,
+                  velocity: Math.min(127, 15 + 16 * note.dynamics),
                   string: note.isStringed ? st.tuning.length + 1 - note.string : null,
-                  fret: note.isStringed ? note.fret : null,
+                  fret: note.isStringed ? (note.isDead ? 0 : note.fret) : null,
                 }
                 notes.push(mark)
                 lastTies.set(note.id, mark)

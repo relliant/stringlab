@@ -1,4 +1,10 @@
-import type { Piece } from './model'
+import type { Mark, Piece } from './model'
+
+// Matches PracticePlayer.Note. An X carries a string number instead of a MIDI pitch.
+export function playbackRow(n: Mark) {
+  const kind = n.technique === 'dead' ? 1 : n.technique === 'palm_mute' ? 2 : 0
+  return [n.beat, n.length, kind === 1 ? (n.string ?? 3) : n.pitch, n.velocity ?? 96, kind]
+}
 
 export type Book = {
   id: string

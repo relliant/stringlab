@@ -89,6 +89,21 @@
   align-items: baseline;
   justify-content: space-between;
 }
+.reader-fingerboard .dead {
+  color: #a43745;
+}
+.reader-fingerboard .palm_mute {
+  color: #99560a;
+}
+.reader-articulations {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  display: grid;
+  gap: 6px;
+  margin-top: 9px;
+  white-space: nowrap;
+}
 .reader-fingerboard svg {
   display: block;
   width: 100%;

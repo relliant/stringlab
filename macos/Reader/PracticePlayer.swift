@@ -7,12 +7,33 @@ import AudioToolbox
 final class PracticePlayer {
     enum PlayerError: Error { case invalidInput, noScore, noSoundBank }
 
+    private enum Articulation: Int { case normal = 0, dead = 1, palmMute = 2 }
+
     private struct Note {
         let start: Double
         let end: Double
         let channel: UInt32
-        let key: UInt32
+        let key: UInt32 // For .dead only: string number, not a pitch.
         let velocity: UInt32
+        let kind: Articulation
+    }
+
+    // Shared by the single-track MIDI supplement and full multi-track selections.
+    private func decode(_ rows: [[Double]], end: Double) throws -> [Note] {
+        guard rows.count <= 200000 else { throw PlayerError.invalidInput }
+        // A malformed or out-of-range event in a third-party part must not
+        // prevent the rest of that part from replacing the previous one.
+        return rows.compactMap { row in
+            guard (row.count == 4 || row.count == 5), row.allSatisfy(\.isFinite),
+                  row[0] >= 0, row[0] < end, row[1] > 0,
+                  let key = UInt32(exactly: row[2]), key <= 127,
+                  let velocity = UInt32(exactly: row[3]), (1...127).contains(velocity),
+                  let code = Int(exactly: row.count == 5 ? row[4] : 0),
+                  let kind = Articulation(rawValue: code),
+                  kind != .dead || (1...12).contains(key) else { return nil }
+            return Note(start: row[0], end: min(end, row[0] + row[1]), channel: 0,
+                        key: key, velocity: velocity, kind: kind)
+        }
     }
 
     private let engine = AVAudioEngine()
@@ -22,6 +43,11 @@ final class PracticePlayer {
     var firstBeat: Double { mix.firstBeat ?? mediaStart }
     func available(_ voice: Voice) -> Bool { voice == .synth || recordings.contains(voice) }
     private let instrument = AVAudioUnitSampler()
+    private let scratch = AVAudioUnitSampler()
+    private let palm = AVAudioUnitSampler()
+    private let scratchURL: URL?
+    private var scratchLoaded = false, palmLoaded = false
+    private let guitarBus = AVAudioMixerNode()
     private let equalizer = AVAudioUnitEQ(numberOfBands: 1)
     private let room = AVAudioUnitReverb()
     private let synthBus = AVAudioMixerNode()
@@ -43,14 +69,19 @@ final class PracticePlayer {
     private var preroll: DispatchWorkItem?
     var onError: ((Error) -> Void)?
 
-    init() {
+    init(scratchURL: URL? = Bundle.main.url(forResource: "Scratch", withExtension: "wav")) {
+        self.scratchURL = scratchURL
         recordings = Recordings(engine: engine)
-        engine.attach(instrument)
+        engine.attach(guitarBus)
+        for sampler in [instrument, scratch, palm] {
+            engine.attach(sampler)
+            engine.connect(sampler, to: guitarBus, format: nil)
+        }
         engine.attach(equalizer)
         engine.attach(room)
         engine.attach(synthBus)
         engine.attach(clickInstrument)
-        engine.connect(instrument, to: equalizer, format: nil)
+        engine.connect(guitarBus, to: equalizer, format: nil)
         engine.connect(equalizer, to: room, format: nil)
         engine.connect(room, to: synthBus, format: nil)
         engine.connect(synthBus, to: engine.mainMixerNode, format: nil)
@@ -100,6 +131,15 @@ final class PracticePlayer {
 
     private func prepareSound() throws {
         try selectProgram(tone.program)
+        if !scratchLoaded && notes.contains(where: { $0.kind == .dead }) {
+            guard let scratchURL else { throw PlayerError.noSoundBank }
+            try scratch.loadAudioFiles(at: [scratchURL])
+            scratchLoaded = true
+        }
+        if !palmLoaded && notes.contains(where: { $0.kind == .palmMute }) {
+            try loadProgram(28, into: palm)
+            palmLoaded = true
+        }
         if !clickLoaded {
             try loadProgram(115, into: clickInstrument)
             clickLoaded = true
@@ -111,19 +151,19 @@ final class PracticePlayer {
     }
 
     func load(data: Data, clicks: [(beat: Double, accent: Bool)], end: Double,
-              mediaStart: Double = 0, settings: PracticeMix = PracticeMix()) throws {
+              mediaStart: Double = 0, settings: PracticeMix = PracticeMix(), muted: [[Double]] = []) throws {
         guard mediaStart.isFinite, end.isFinite, end > 0, clicks.allSatisfy({ $0.beat.isFinite && $0.beat >= 0 && $0.beat < end }) else {
             throw PlayerError.invalidInput
         }
         let map = AVAudioSequencer()
         try map.load(from: data, options: [])
-        var extracted: [Note] = []
+        var extracted = try decode(muted, end: end)
         for track in map.tracks {
             track.enumerateEvents(in: AVBeatRange(start: 0, length: end)) { event, timestamp, _ in
                 guard let note = event as? AVMIDINoteEvent, note.velocity > 0, note.duration > 0 else { return }
                 let start = timestamp.pointee
                 extracted.append(Note(start: start, end: min(end, start + note.duration),
-                                      channel: note.channel, key: note.key, velocity: note.velocity))
+                                      channel: note.channel, key: note.key, velocity: note.velocity, kind: .normal))
             }
         }
         stop()
@@ -148,13 +188,8 @@ final class PracticePlayer {
     // Multi-part scores send just the displayed part, in unfolded quarter notes.
     // Keep the original MIDI tempo map for the recording and metronome.
     func selectPart(_ rows: [[Double]]) throws {
-        guard source != nil, rows.count <= 200000 else { throw PlayerError.invalidInput }
-        let selected: [Note] = rows.compactMap { row in
-            guard row.count == 4, row.allSatisfy(\.isFinite), row[0] >= 0, row[0] < endBeat, row[1] > 0,
-                  (0...127).contains(row[2]), (1...127).contains(row[3]) else { return nil }
-            return Note(start: row[0], end: min(endBeat, row[0]+row[1]), channel: 0,
-                        key: UInt32(row[2]), velocity: UInt32(row[3]))
-        }
+        guard source != nil else { throw PlayerError.invalidInput }
+        let selected = try decode(rows, end: endBeat)
         let resume = playing, position = beat
         pause()
         notes = selected
@@ -164,7 +199,7 @@ final class PracticePlayer {
 
     private func applyLevels() {
         // Post-effect fader: muting silences the reverb tail as well as dry notes.
-        synthBus.outputVolume = mix[.synth].gain
+        synthBus.outputVolume = playing ? mix[.synth].gain : 0
         recordings.mix(mix)
     }
 
@@ -184,7 +219,9 @@ final class PracticePlayer {
         else { channel.bookmark = nil; channel.file = nil }
         let resume = playing
         pause()
-        engine.pause()
+        // Detaching a stem from a paused graph can replay buffered audio even
+        // when both recordings are muted. Reinitialize before changing nodes.
+        stopEngine()
         recordings.replace(voice, with: file, engine: engine)
         mix[voice] = channel
         applyLevels()
@@ -216,20 +253,39 @@ final class PracticePlayer {
         music.destinationAudioUnit = instrument
         let metronome = player.createAndAppendTrack()
         metronome.destinationAudioUnit = clickInstrument
+        let scratches = player.createAndAppendTrack()
+        scratches.destinationAudioUnit = scratch
+        let damped = player.createAndAppendTrack()
+        damped.destinationAudioUnit = palm
         let lower = loop?.lowerBound ?? 0
         let upper = loop?.upperBound ?? endBeat
+        let release = seconds(upper) - (loop == nil ? 0 : 0.0001)
+        var strokes: [Double: Note] = [:]
         for note in notes {
-            let start = max(lower, note.start)
-            let end = min(upper, note.end)
-            guard start < end else { continue }
-            let startSeconds = seconds(start)
-            var duration = seconds(end) - startSeconds
-            // Deliver note-off just before the loop wraps, rather than at the
-            // excluded endpoint where the sequencer may discard it.
-            if loop != nil && end >= upper { duration = max(0, duration - 0.0001) }
+            // Only a ringing pitched note can sustain into a loop from before its start.
+            guard note.start < upper, note.end > lower, note.kind == .normal || note.start >= lower else { continue }
+            if note.kind == .dead {
+                // Multiple simultaneous X's are one rake, not six phase-aligned samples.
+                if note.velocity > (strokes[note.start]?.velocity ?? 0) { strokes[note.start] = note }
+                continue
+            }
+            let at = seconds(max(lower, note.start))
+            var duration = min(release, seconds(note.end)) - at
+            if note.kind == .palmMute { duration = min(0.105, duration * 0.62) }
             guard duration > 0 else { continue }
-            music.addEvent(AVMIDINoteEvent(channel: note.channel, key: note.key,
-                                           velocity: note.velocity, duration: duration), at: startSeconds)
+            let track = note.kind == .palmMute ? damped : music
+            track.addEvent(AVMIDINoteEvent(channel: note.channel, key: note.key,
+                                           velocity: note.velocity, duration: duration), at: at)
+        }
+        for (i, beat) in strokes.keys.sorted().enumerated() {
+            let stroke = strokes[beat]!
+            let at = seconds(beat), duration = min(0.15, release - at)
+            guard duration > 0 else { continue }
+            // The sampler holds one non-looping noise sample. Small speed changes
+            // distinguish bass/treble strings and successive pick attacks.
+            let key = 66 - 2 * min(6, Int(stroke.key)) + [0, 2, -1, 1][i % 4]
+            scratches.addEvent(AVMIDINoteEvent(channel: 0, key: UInt32(key),
+                                               velocity: stroke.velocity, duration: duration), at: at)
         }
         for click in clicks where click.beat >= lower && click.beat < upper {
             let at = seconds(click.beat)
@@ -238,13 +294,11 @@ final class PracticePlayer {
                                                velocity: click.accent ? 125 : 85, duration: duration), at: at)
         }
         let length = seconds(endBeat)
-        music.lengthInBeats = length
-        metronome.lengthInBeats = length
-        if let loop {
-            let start = seconds(loop.lowerBound)
-            let length = seconds(loop.upperBound) - start
-            for track in [music, metronome] {
-                track.loopRange = AVBeatRange(start: start, length: length)
+        for track in player.tracks {
+            track.lengthInBeats = length
+            if let loop {
+                let start = seconds(loop.lowerBound)
+                track.loopRange = AVBeatRange(start: start, length: seconds(loop.upperBound) - start)
                 track.numberOfLoops = -1
                 track.isLoopingEnabled = true
             }
@@ -257,6 +311,7 @@ final class PracticePlayer {
         guard source != nil, let sequence else { throw PlayerError.noScore }
         if playing { return }
         try prepareSound()
+        synthBus.outputVolume = mix[.synth].gain
         if loop == nil && beat >= endBeat { sequence.currentPositionInBeats = 0 }
         if recordings.isEmpty {
             try sequence.start()
@@ -375,10 +430,20 @@ final class PracticePlayer {
         clicks = []
         loop = nil
         endBeat = 0
-        engine.stop()
+        stopEngine()
         recordings.clear(engine: engine)
         mix = PracticeMix()
         mediaStart = 0
+    }
+
+    private func stopEngine() {
+        engine.stop()
+        // Core Audio can restore its default sine preset when the engine is
+        // uninitialized. Never reuse a previous score's sampler load flags.
+        loadedProgram = nil
+        scratchLoaded = false
+        palmLoaded = false
+        clickLoaded = false
     }
 
     var beat: Double {
@@ -395,12 +460,19 @@ final class PracticePlayer {
     var playing: Bool { preroll != nil || sequence?.isPlaying == true }
 
     private func silence() {
+        // A sampler's release can still feed the reverb after all-notes-off.
+        synthBus.outputVolume = 0
+        // Controllers queued while stopped can kill the next score's first attack.
+        guard engine.isRunning else { return }
         if !room.bypass { room.reset() }
-        for channel in UInt8(0)...UInt8(15) {
-            instrument.sendController(64, withValue: 0, onChannel: channel)
-            instrument.sendController(120, withValue: 0, onChannel: channel)
-            instrument.sendController(123, withValue: 0, onChannel: channel)
-            clickInstrument.sendController(120, withValue: 0, onChannel: channel)
+        for sampler in [instrument, scratch, palm, clickInstrument] {
+            // Only imported MIDI uses channels other than zero.
+            let last: UInt8 = sampler === instrument ? 15 : 0
+            for channel in 0...last {
+                sampler.sendController(64, withValue: 0, onChannel: channel)
+                sampler.sendController(120, withValue: 0, onChannel: channel)
+                sampler.sendController(123, withValue: 0, onChannel: channel)
+            }
         }
     }
 

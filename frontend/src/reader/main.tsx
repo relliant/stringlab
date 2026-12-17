@@ -3,7 +3,15 @@ import { createRoot } from 'react-dom/client'
 import { X } from 'lucide-react'
 import { Library } from './Library'
 import { Practice } from './Practice'
-import { beatsFor, bytesToString, send, type Book, type Document, type Event } from './bridge'
+import {
+  beatsFor,
+  bytesToString,
+  playbackRow,
+  send,
+  type Book,
+  type Document,
+  type Event,
+} from './bridge'
 import { parsePiece } from './parse'
 import './reader.css'
 
@@ -44,7 +52,7 @@ function readFile(job: Extract<Event, { kind: 'load' }>): Document {
   const preview = part.notes
     .filter((n) => n.string)
     .slice(0, 24)
-    .map((n) => [n.beat, n.string, n.fret])
+    .map((n) => [n.beat, n.string, n.fret, n.technique === 'dead' ? 1 : 0])
   const count = piece.bars.length,
     bpm = piece.tempos[0]?.bpm ?? 0
   send('accepted', {
@@ -56,6 +64,9 @@ function readFile(job: Extract<Event, { kind: 'load' }>): Document {
     ...(!batch
       ? {
           midi: bytesToString(piece.midi),
+          // Multi-track playback is replaced by the selected part on mount and on track changes.
+          muted:
+            piece.parts.length === 1 ? part.notes.filter((n) => n.technique).map(playbackRow) : [],
           clicks,
           end: piece.bars.at(-1)!.end,
           mediaStart: piece.mediaStart ?? 0,
