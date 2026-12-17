@@ -19,14 +19,17 @@ import {
   clock,
   describe,
   free,
-  modes,
   legatoLabel,
-  legatoSource,
+  manualNote,
+  modes,
   needCheck,
   pitchName,
   positions,
   request,
+  resolveTechnique,
+  slideLabel,
   techniques,
+  techniqueSources,
   timeAt,
   type Detail,
   type Note,
@@ -52,6 +55,7 @@ export function EditPanel({
   p,
   s,
   n,
+  linked,
   rev,
   commit,
   suggest,
@@ -63,6 +67,7 @@ export function EditPanel({
   p: Detail
   s: Score
   n: Note
+  linked?: 'legato' | 'slide'
   rev: number
   commit: Commit
   suggest: (pos?: Position) => void
@@ -86,7 +91,13 @@ export function EditPanel({
   const choices = free(s, draft)
   const scores = draft.technique !== 'dead' && draft.pitch === n.pitch ? n.string_scores : null
   const favored = scores ? scores.indexOf(Math.max(...scores)) + 1 : null
-  const link = legatoSource(s.notes, draft)
+  const link = resolveTechnique(s.notes, draft)
+  const evidence = [
+    n.technique_source && `技巧来源：${techniqueSources[n.technique_source]}`,
+    n.technique_confidence != null && `技巧识别置信度 ${Math.round(n.technique_confidence * 100)}%`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   async function ask() {
     const current = new AbortController()
     pending.current = current
@@ -129,20 +140,18 @@ export function EditPanel({
         notify('节拍或时值超出曲长')
         return
       }
-      const resolved = legatoSource(s.notes, note)
+      const resolved = resolveTechnique(s.notes, note)
       if (resolved.error) {
         notify(resolved.error)
         return
       }
-      const edited: Note = {
+      const edited = manualNote({
         ...note,
         legato_from: resolved.source?.id ?? null,
+        slide_to: resolved.target?.id ?? null,
         candidates: note.technique === 'dead' ? [] : positions(s, note.pitch),
-        source: 'manual',
-        locked: true,
         string_scores: note.technique !== 'dead' && note.pitch === n.pitch ? n.string_scores : null,
-        visual_evidence: null,
-      }
+      })
       notes.push(edited)
       if (edited.technique === 'dead') {
         for (const string of extraStrings) {
@@ -169,6 +178,9 @@ export function EditPanel({
     let candidate = { ...draft, ...diff }
     if (diff.technique !== undefined && diff.technique !== draft.technique) {
       candidate.legato_from = null
+      candidate.slide_to = null
+      candidate.bend_semitones = null
+      candidate.technique_source = null
       candidate.technique_confidence = null
     }
     if (candidate.technique === 'dead') {
@@ -307,16 +319,36 @@ export function EditPanel({
           ))}
         </select>
       </label>
-      {(draft.technique === 'hammer' || draft.technique === 'pull') && (
-        <small className={link.error ? 'purple' : 'green'}>
-          {link.error ||
-            (link.source &&
-              `${legatoLabel(draft, link.source)} · 来源：第 ${(link.source.beat + 1).toFixed(2)} 拍，${describe(link.source)}`)}
+      {draft.technique === 'bend' && (
+        <label>
+          推弦幅度（半音，可选）
+          <input
+            type="number"
+            min={0.5}
+            max={4}
+            step={0.5}
+            placeholder="如 1.5，留空表示未知"
+            value={draft.bend_semitones ?? ''}
+            onChange={(e) =>
+              edit({ bend_semitones: e.target.value === '' ? null : +e.target.value })
+            }
+          />
+        </label>
+      )}
+      {link.error && <small className="purple">{link.error}</small>}
+      {link.source && (
+        <small className="green">
+          {legatoLabel(draft, link.source)} · 来源：第 {(link.source.beat + 1).toFixed(2)} 拍，
+          {describe(link.source)}
         </small>
       )}
-      {draft.technique_confidence != null && (
-        <small>技巧识别置信度 {Math.round(draft.technique_confidence * 100)}%</small>
+      {link.target && (
+        <small className="green">
+          {slideLabel(draft, link.target)} · 目标：第 {(link.target.beat + 1).toFixed(2)} 拍，
+          {describe(link.target)}
+        </small>
       )}
+      {draft === n && !extraStrings.length && n.technique && evidence && <small>{evidence}</small>}
       {draft.technique === 'dead' && (
         <div className="stack">
           <small>同拍加 X · 可多选空闲弦，灰色弦已有音符</small>
@@ -345,7 +377,7 @@ export function EditPanel({
         </div>
       )}
       <div className="row">
-        <button className="primary grow" onClick={() => save(draft)}>
+        <button className="primary grow" disabled={!!link.error} onClick={() => save(draft)}>
           <LockKeyhole />
           {add ? '添加音符' : '保存并锁定'}
         </button>
@@ -398,7 +430,15 @@ export function EditPanel({
           ) : (
             <small>请先保存当前编辑，再获取指法建议。</small>
           )}
-          {draft !== n ? null : !advice ? (
+          {draft !== n ? null : linked === 'slide' ? (
+            <small>
+              此音参与滑音连接。整段校正会保留这组指法，单独换弦前请先取消起点音的滑音技巧。
+            </small>
+          ) : linked === 'legato' ? (
+            <small>
+              此音参与击勾弦连接。整段校正会保留这组指法，单独换弦前请先取消目标音的技巧。
+            </small>
+          ) : !advice ? (
             <button className="ghost" disabled={loading} onClick={ask}>
               {loading ? '正在校对…' : '获取指法建议'}
               <ArrowRight />

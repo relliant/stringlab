@@ -33,7 +33,12 @@ export function AutoFretboard({ opts, update }: { opts: Options; update: (p: Opt
         checked={opts.auto_fretboard ?? true}
         onChange={(e) => update({ ...opts, auto_fretboard: e.target.checked })}
       />
-      自动识别指板与整句把位，核对同步六线谱中的 X 和八度音
+      <span>
+        自动识别指板与整句把位
+        <small>
+          结合音频核对同步六线谱中的八度音、X、击勾弦（H/P）、滑音、推弦、揉弦和掌根闷音（P.M.）
+        </small>
+      </span>
     </label>
   )
 }

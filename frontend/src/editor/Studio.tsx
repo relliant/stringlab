@@ -1,5 +1,5 @@
 import { StemActions } from '../Tracks'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   AudioLines,
@@ -30,12 +30,13 @@ import {
   clock,
   describe,
   free,
-  legatoSource,
-  legatoLabel,
   needCheck,
   pitchName,
+  protectLinks,
   request,
-  techniques,
+  techniqueLabel,
+  techniqueLinks,
+  techniqueSources,
   timeAt,
   type Detail,
   type Note,
@@ -72,6 +73,7 @@ export function Studio({
   const [p, projectSet] = useState(project)
   const [rev, view] = useState(p.rev)
   const [s, set] = useState(initial)
+  const links = useMemo(() => techniqueLinks(s.notes), [s.notes])
   const [panel, open] = useState<Panel | null>(p.pending ? 'history' : null)
   const [tab, switchTab] = useState(p.options.mode === 'chords' ? 2 : 0)
   const [focus, focusSet] = useState(false),
@@ -167,31 +169,10 @@ export function Studio({
     old?: number,
   ) {
     if (pending.current || (preview && action !== 'restore')) return false
-    if (action === 'edit') {
-      const originals = new Map(s.notes.map((note) => [note.id, note]))
-      const notes = score.notes.map((note) => {
-        const original = originals.get(note.id)
-        const source = original && legatoSource(s.notes, original).source
-        return source && note.technique === original?.technique
-          ? { ...note, legato_from: source.id }
-          : note
-      })
-      for (const original of s.notes) {
-        const source = legatoSource(s.notes, original).source
-        const target = notes.find((note) => note.id === original.id)
-        if (source && target && target.technique === original.technique) {
-          const result = legatoSource(notes, target)
-          if (result.error) {
-            notify(`修改会破坏原有击勾弦连接：${result.error}。请先修改目标音的技巧。`)
-            return false
-          }
-        }
-      }
-      score = { ...score, notes }
-    }
     pending.current = true
     wait(true)
     try {
+      if (action === 'edit') score = { ...score, notes: protectLinks(s.notes, score.notes, links) }
       const out = await request<{ rev: number }>(
         old ? `${api(p)}/restore/${old}?base=${p.rev}` : `${api(p)}/score?base=${p.rev}`,
         old ? 'POST' : 'PUT',
@@ -217,7 +198,7 @@ export function Studio({
       set(score)
       return true
     } catch (e) {
-      notify(String(e))
+      notify(e instanceof Error ? e.message : String(e))
       return false
     } finally {
       pending.current = false
@@ -500,9 +481,10 @@ export function Studio({
                       <strong>{n.technique === 'dead' ? 'X' : pitchName(n.pitch)}</strong>
                       <span>{describe(n)}</span>
                       <span>
-                        {legatoSource(s.notes, n).source
-                          ? legatoLabel(n, legatoSource(s.notes, n).source!)
-                          : n.technique && techniques[n.technique]}
+                        {techniqueLabel(n, links)}
+                        {n.technique && n.technique_source && (
+                          <small>{techniqueSources[n.technique_source]}</small>
+                        )}
                       </span>
                       <span>{n.locked ? '锁定' : needCheck(n) ? '待校对' : '推断'}</span>
                     </button>
@@ -541,6 +523,7 @@ export function Studio({
               <EditPanel
                 key={selected.id}
                 n={selected}
+                linked={links.endpoints.get(selected.id)}
                 p={p}
                 s={s}
                 rev={rev}

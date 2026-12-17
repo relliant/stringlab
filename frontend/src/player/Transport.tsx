@@ -5,7 +5,7 @@ import {
   barCount,
   beatAt,
   clock,
-  legatoSource,
+  legatoSources,
   request,
   stemNames,
   stemFiles,
@@ -49,8 +49,9 @@ function deadNote(ctx: AudioContext, duration: number, level: number) {
 }
 function legatoLinks(s: Score) {
   const next = new Map<string, Note>()
+  const sources = legatoSources(s.notes)
   for (const note of s.notes) {
-    const source = legatoSource(s.notes, note).source
+    const source = sources.get(note.id)
     if (source) next.set(source.id, note)
   }
   return next

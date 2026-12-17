@@ -170,6 +170,7 @@ function App() {
               <div>
                 短音与弱音复核 · {status?.attack_model ? '模型可用' : '未加载，使用基础转录'}
               </div>
+              <div>X 闷音识别 · {status?.mute_model ? '模型可用' : '模型未加载'}</div>
               <div>
                 多音转录 ·{' '}
                 {status?.polyphonic_model
