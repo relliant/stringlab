@@ -99,7 +99,8 @@ def export(score) -> tuple[bytes, list[str]]:
     numbers = list(range(1, 17))
     omitted_legato = 0
     ordered_links = sorted(
-        legato.items(), key=lambda item: (ticks(item[1].beat), ticks(notes_by_id[item[0]].beat), item[0])
+        legato.items(),
+        key=lambda item: (ticks(item[1].beat), ticks(notes_by_id[item[0]].beat), item[0]),
     )
     for target_id, source in ordered_links:
         target = notes_by_id[target_id]
@@ -262,9 +263,10 @@ def export(score) -> tuple[bytes, list[str]]:
                                 ET.SubElement(notations, "slur", type="stop", number=number)
                             for _, number in starts[source.id]:
                                 ET.SubElement(notations, "slur", type="start", number=number)
-                        if source.string is not None or (not tied_before and (
-                            source.technique or starts[source.id] or stops[source.id]
-                        )):
+                        if source.string is not None or (
+                            not tied_before
+                            and (source.technique or starts[source.id] or stops[source.id])
+                        ):
                             technical = ET.SubElement(notations, "technical")
                             if source.string is not None:
                                 _text(technical, "string", source.string)
@@ -273,8 +275,18 @@ def export(score) -> tuple[bytes, list[str]]:
                                 for tag, number in stops[source.id]:
                                     ET.SubElement(technical, tag, type="stop", number=number)
                                 for tag, number in starts[source.id]:
-                                    _text(technical, tag, "H" if tag == "hammer-on" else "P", type="start", number=number)
-                            if source.technique and source.technique not in ("dead", "hammer", "pull") and not tied_before:
+                                    _text(
+                                        technical,
+                                        tag,
+                                        "H" if tag == "hammer-on" else "P",
+                                        type="start",
+                                        number=number,
+                                    )
+                            if (
+                                source.technique
+                                and source.technique not in ("dead", "hammer", "pull")
+                                and not tied_before
+                            ):
                                 _text(
                                     technical,
                                     "other-technical",

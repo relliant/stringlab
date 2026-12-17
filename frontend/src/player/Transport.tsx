@@ -5,6 +5,7 @@ import {
   barCount,
   beatAt,
   clock,
+  legatoSource,
   request,
   stemNames,
   stemFiles,
@@ -46,29 +47,11 @@ function deadNote(ctx: AudioContext, duration: number, level: number) {
   source.start(t)
   source.stop(t + length)
 }
-// Some score producers provide an explicit source note; older scores only mark
-// the destination technique. Keep this optional until it is in the shared model.
-type LegatoNote = Note & { legato_from?: string | null }
-
-function legatoLinks(s: Score, rate: number) {
-  const previous = new Map<number, LegatoNote>()
-  const next = new Map<string, LegatoNote>()
-  for (const note of s.notes as LegatoNote[]) {
-    if (note.string == null) continue
-    const old = previous.get(note.string)
-    previous.set(note.string, note)
-    if (!old || (note.technique !== 'hammer' && note.technique !== 'pull')) continue
-    const gap = timeAt(s, note.beat) - timeAt(s, old.beat + old.length)
-    const interval = note.pitch - old.pitch
-    if (
-      (note.legato_from != null && note.legato_from !== old.id) ||
-      old.technique === 'dead' || old.technique === 'palm_mute' ||
-      note.beat <= old.beat ||
-      (note.technique === 'hammer' ? interval <= 0 : interval >= 0) ||
-      Math.abs(interval) > 3 || gap < -0.02 || gap > 0.09 ||
-      (timeAt(s, note.beat) - timeAt(s, old.beat)) / rate > 3
-    ) continue
-    next.set(old.id, note)
+function legatoLinks(s: Score) {
+  const next = new Map<string, Note>()
+  for (const note of s.notes) {
+    const source = legatoSource(s.notes, note).source
+    if (source) next.set(source.id, note)
   }
   return next
 }
@@ -78,7 +61,11 @@ export function useTransport(p: Detail, s: Score, notify: (message: string) => v
   const scheduled = useRef(new Set<string>())
   function clearVoices() {
     for (const voice of voices.current) {
-      try { voice.stop() } catch { /* Already stopped. */ }
+      try {
+        voice.stop()
+      } catch {
+        // Already stopped.
+      }
     }
     voices.current.clear()
     scheduled.current.clear()
@@ -214,7 +201,7 @@ export function useTransport(p: Detail, s: Score, notify: (message: string) => v
   useEffect(() => {
     if (!playing) return
     let frame = 0
-    const links = legatoLinks(s, rate)
+    const links = legatoLinks(s)
     function tick() {
       const a = audio.current
       if (!a) return
@@ -253,12 +240,19 @@ export function useTransport(p: Detail, s: Score, notify: (message: string) => v
               oscillator.frequency.setValueAtTime(440 * 2 ** ((n.pitch - 69) / 12), start)
               gain.gain.setValueAtTime(0.0001, start)
               gain.gain.linearRampToValueAtTime(level, start + 0.008)
-              let next: LegatoNote | undefined = firstNext
+              let next: Note | undefined = firstNext
               while (next && (!loop || timeAt(s, next.beat) < loop[1])) {
                 const at = start + (timeAt(s, next.beat) - origin) / rate
                 oscillator.frequency.setValueAtTime(440 * 2 ** ((lastNote.pitch - 69) / 12), at)
-                oscillator.frequency.linearRampToValueAtTime(440 * 2 ** ((next.pitch - 69) / 12), at + 0.025)
-                gain.gain.setTargetAtTime(Math.max(0.0001, (volume * 0.14 * next.velocity) / 100), at, 0.01)
+                oscillator.frequency.linearRampToValueAtTime(
+                  440 * 2 ** ((next.pitch - 69) / 12),
+                  at + 0.025,
+                )
+                gain.gain.setTargetAtTime(
+                  Math.max(0.0001, (volume * 0.14 * next.velocity) / 100),
+                  at,
+                  0.01,
+                )
                 scheduled.current.add(next.id)
                 lastNote = next
                 next = links.get(next.id)

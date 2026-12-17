@@ -4,6 +4,8 @@ import {
   beatAt,
   timeAt,
   free,
+  legatoSource,
+  legatoLabel,
   positions,
   tunings,
   barCount,
@@ -56,6 +58,20 @@ const first = {
   technique: 'vibrato',
   locked: false,
 } as Note
+it('resolves legato chains and protects explicit sources', () => {
+  const a = { ...first, beat: 0, length: 1, fret: 0, technique: null } as Note
+  const b = { ...a, id: 'b', beat: 1, fret: 2, pitch: 66, technique: 'hammer' as const }
+  const c = { ...a, id: 'c', beat: 2, technique: 'pull' as const, legato_from: 'b' }
+  expect(legatoSource([c, a, b], b).source?.id).toBe('a')
+  expect(legatoLabel(b, a)).toBe('1 弦 0h2')
+  expect(legatoSource([a, b, c], c).source?.id).toBe('b')
+  expect(legatoSource([a, { ...b, string: 2 }, c], c).error).toMatch(/来源音已改变/)
+  expect(legatoSource([a, { ...b, beat: 1.01 }], { ...b, beat: 1.01 }).error).toMatch(/休止/)
+  expect(legatoSource([{ ...a, technique: 'dead' }, b], b).error).toMatch(/X/)
+  expect(legatoSource([{ ...a, technique: 'slide' }, b], b).error).toMatch(/滑音/)
+  expect(legatoSource([a, { ...b, fret: 0 }], { ...b, fret: 0 }).error).toMatch(/高于/)
+  expect(legatoSource([a, { ...b, fret: 12 }], { ...b, fret: 12 }).source?.id).toBe('a')
+})
 const second = { ...first, id: 'b', pitch: 65, string: 2, fret: 6 }
 const swap = [
   { note_id: 'a', string: 2, fret: 5 },

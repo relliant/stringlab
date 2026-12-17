@@ -30,6 +30,8 @@ import {
   clock,
   describe,
   free,
+  legatoSource,
+  legatoLabel,
   needCheck,
   pitchName,
   request,
@@ -165,6 +167,28 @@ export function Studio({
     old?: number,
   ) {
     if (pending.current || (preview && action !== 'restore')) return false
+    if (action === 'edit') {
+      const originals = new Map(s.notes.map((note) => [note.id, note]))
+      const notes = score.notes.map((note) => {
+        const original = originals.get(note.id)
+        const source = original && legatoSource(s.notes, original).source
+        return source && note.technique === original?.technique
+          ? { ...note, legato_from: source.id }
+          : note
+      })
+      for (const original of s.notes) {
+        const source = legatoSource(s.notes, original).source
+        const target = notes.find((note) => note.id === original.id)
+        if (source && target && target.technique === original.technique) {
+          const result = legatoSource(notes, target)
+          if (result.error) {
+            notify(`修改会破坏原有击勾弦连接：${result.error}。请先修改目标音的技巧。`)
+            return false
+          }
+        }
+      }
+      score = { ...score, notes }
+    }
     pending.current = true
     wait(true)
     try {
@@ -475,7 +499,11 @@ export function Studio({
                       <span>{Math.floor(n.beat / s.meter) + 1} 小节</span>
                       <strong>{n.technique === 'dead' ? 'X' : pitchName(n.pitch)}</strong>
                       <span>{describe(n)}</span>
-                      <span>{n.technique && techniques[n.technique]}</span>
+                      <span>
+                        {legatoSource(s.notes, n).source
+                          ? legatoLabel(n, legatoSource(s.notes, n).source!)
+                          : n.technique && techniques[n.technique]}
+                      </span>
                       <span>{n.locked ? '锁定' : needCheck(n) ? '待校对' : '推断'}</span>
                     </button>
                   ))}

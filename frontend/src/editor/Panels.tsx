@@ -167,6 +167,10 @@ export function EditPanel({
     suggest(undefined)
     get(undefined)
     let candidate = { ...draft, ...diff }
+    if (diff.technique !== undefined && diff.technique !== draft.technique) {
+      candidate.legato_from = null
+      candidate.technique_confidence = null
+    }
     if (candidate.technique === 'dead') {
       if (draft.technique !== 'dead') pitched.current = draft
       const available = free(s, candidate)
@@ -303,6 +307,16 @@ export function EditPanel({
           ))}
         </select>
       </label>
+      {(draft.technique === 'hammer' || draft.technique === 'pull') && (
+        <small className={link.error ? 'purple' : 'green'}>
+          {link.error ||
+            (link.source &&
+              `${legatoLabel(draft, link.source)} · 来源：第 ${(link.source.beat + 1).toFixed(2)} 拍，${describe(link.source)}`)}
+        </small>
+      )}
+      {draft.technique_confidence != null && (
+        <small>技巧识别置信度 {Math.round(draft.technique_confidence * 100)}%</small>
+      )}
       {draft.technique === 'dead' && (
         <div className="stack">
           <small>同拍加 X · 可多选空闲弦，灰色弦已有音符</small>

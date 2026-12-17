@@ -144,7 +144,12 @@ export function legatoSource(notes: Note[], target: Note): { source?: Note; erro
   if (previous.some((note) => note.id !== source.id && Math.abs(note.beat - source.beat) < 0.000001))
     return { error: '同弦来源音不唯一，请调整重叠音符' }
   if (target.technique === 'hammer' ? target.fret <= source.fret : target.fret >= source.fret)
-    return { error: target.technique === 'hammer' ? '击弦目标品位须高于来源音，请调整品位或选择勾弦' : '勾弦目标品位须低于来源音，请调整品位或选择击弦' }
+    return {
+      error:
+        target.technique === 'hammer'
+          ? '击弦目标品位须高于来源音，请调整品位或选择勾弦'
+          : '勾弦目标品位须低于来源音，请调整品位或选择击弦',
+    }
   return { source }
 }
 

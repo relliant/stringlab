@@ -10,6 +10,8 @@ from guitarpro import models as gp
 
 from backend.app.domain.score import Score
 
+from ._legato import resolve
+
 # One unit is a sixty-fourth note. Bound both sparse and dense inputs before
 # constructing the much larger PyGuitarPro object graph.
 _GRID = 16
@@ -102,12 +104,37 @@ def export(score: Score) -> tuple[bytes, list[str]]:
     for items in starts.values():
         for item in items:
             ends[item[1]].append(item)
-            if item[2].technique in ("slide", "bend", "hammer", "pull"):
+            if item[2].technique in ("slide", "bend"):
                 techniques += 1
     if collisions:
         warnings.append(f"{collisions} 处同弦重叠已截短或省略。")
     if techniques:
-        warnings.append(f"{techniques} 个滑音、推弦或击勾弦技巧缺少目标或幅度，未导出。")
+        warnings.append(f"{techniques} 个滑音或推弦技巧缺少目标或幅度，未导出。")
+    links, invalid_legato = resolve(score.notes)
+    retained = {item[2].id: item for items in starts.values() for item in items}
+    notes_by_id = {note.id: note for note in score.notes}
+    outgoing = {}
+    omitted = 0
+    for target_id, source in links.items():
+        target = notes_by_id[target_id]
+        src_item = retained.get(source.id)
+        dst_item = retained.get(target_id)
+        # A GP hammer flag points to the next same-string note. The last
+        # source segment must end exactly where the destination starts.
+        if (
+            src_item is None
+            or dst_item is None
+            or source.string != target.string
+            or src_item[1] != dst_item[0]
+            or src_item[0] >= dst_item[0]
+        ):
+            omitted += 1
+            continue
+        outgoing[source.id] = dst_item[0]
+    if invalid_legato:
+        warnings.append(f"{invalid_legato} 个击弦或勾弦缺少有效连接，按普通音导出，请校对。")
+    if omitted:
+        warnings.append(f"{omitted} 个击弦或勾弦因量化或同弦冲突无法安全导出，按普通音导出，请校对。")
     if any(note.technique == "dead" for note in score.notes):
         warnings.append("GP5 闷音仅在起始拍击一次；拆分节拍后的剩余时值不延音。")
 
@@ -185,6 +212,7 @@ def export(score: Score) -> tuple[bytes, list[str]]:
                     effect = gp.NoteEffect(
                         vibrato=note.technique == "vibrato" and pos == start,
                         palmMute=note.technique == "palm_mute",
+                        hammer=outgoing.get(note.id) == pos + units,
                     )
                     beat.notes.append(
                         gp.Note(
