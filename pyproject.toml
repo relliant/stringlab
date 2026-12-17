@@ -1,0 +1,30 @@
+[project]
+name = "stringlab"
+version = "0.1.0"
+description = "Local guitar transcription and tablature studio"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "fastapi>=0.115,<1", "uvicorn>=0.34,<1", "python-multipart>=0.0.20", "httpx>=0.28,<1",
+  "pydantic>=2.10,<3", "python-dotenv>=1,<2", "numpy>=1.26,<2", "scipy>=1.13,<1.16",
+  "librosa>=0.11,<0.12", "soundfile>=0.13", "basic-pitch==0.4.0", "onnxruntime>=1.21,<2",
+  "opencv-contrib-python-headless>=4.10,<4.12", "pyguitarpro==0.11", "mido>=1.3,<2", "mediapipe==0.10.21",
+  "reportlab>=4.2,<5", "pillow>=11", "setuptools>=78.1.1,<81" # resampy still imports pkg_resources
+]
+
+[project.optional-dependencies]
+separation = ["torch==2.8.0", "torchaudio==2.8.0", "demucs==4.0.1"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.11"]
+
+[tool.uv]
+# Use Basic Pitch's ONNX and MediaPipe's headless OpenCV equivalents on the server.
+override-dependencies = ["tensorflow; python_version < '3'", "tensorflow-macos; python_version < '3'", "opencv-contrib-python; python_version < '3'"]
+
+[tool.pytest.ini_options]
+addopts = "--disable-plugin-autoload"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 104

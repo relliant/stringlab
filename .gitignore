@@ -1,0 +1,21 @@
+.venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+*.log
+node_modules/
+dist/
+frontend/public/font/
+test-results/
+playwright-report/
+.stringlab/
+# The unpacked scores, stems and reports are tracked alongside these exports.
+/output/guitar/**/*.zip
+*.onnx
+*.task
+*.pth
+.DS_Store
