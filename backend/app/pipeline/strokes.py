@@ -33,7 +33,7 @@ def _shapes(score, shapes, attacks):
     return targets
 
 
-def apply(score, marks, shapes, section=None, *, audio=None):
+def apply(score, marks, shapes, section=None, *, audio=None, sweeps=None, evidence=None):
     """Respect fixed attacks, shortening only automatically inferred notation.
 
     Audio-only estimates never displace a pitched attack. The optional audio
@@ -99,6 +99,7 @@ def apply(score, marks, shapes, section=None, *, audio=None):
                 fret=fret,
                 pitch=score.tuning[string - 1] + score.capo + fret,
                 technique="dead" if dead else None,
+                technique_source="tab" if dead and audio is None else None,
                 velocity=64 if dead else 82,
                 confidence=0.44 if audio is not None else (0.86 if dead else 0.68),
                 source="audio" if audio is not None else "vision",
@@ -135,9 +136,15 @@ def apply(score, marks, shapes, section=None, *, audio=None):
                 moved += 1
             else:
                 create(string, fret, width, False)
-        # Audio supplies alternatives in order of preference, not a chord.
+        # Only corroborated sweeps can emit multiple strings. The ordinary
+        # audio list is a ranked fallback if the whole shape is occupied.
+        sweep = (sweeps or {}).get(beat, ()) if audio is not None else ()
+        used = False
         # Never displace an attack or cut a still-audible string for a guess.
-        for string in strings if audio is not None else sorted(strings):
+        order = dict.fromkeys((*sweep, *strings)) if audio is not None else sorted(strings)
+        for string in order:
+            if used and string not in sweep:
+                break
             old = active.get(string)
             if old and (
                 fixed(old) or (audio is not None and (old.beat == beat or old.end > t + 0.025))
@@ -181,14 +188,22 @@ def apply(score, marks, shapes, section=None, *, audio=None):
             if not release(string):
                 continue
             width = 0.125 if beat % 0.25 or beat + 0.125 in marks else 0.25
-            create(string, 0, min(width, available(string)), True)
-            if audio is not None:
-                break
+            mark = create(string, 0, min(width, available(string)), True)
+            if audio is not None and mark:
+                mark.technique_confidence = 0.60 if string in sweep else 0.44
+                if (beat, string) in (evidence or {}):
+                    mark.technique_source = "mute_model"
+                    mark.technique_confidence = evidence[beat, string]
+                if string not in sweep:
+                    break
+                used = True
     score.notes = sorted([n for n in score.notes if n.id not in removed] + added, key=lambda n: n.beat)
     dead = sum(n.technique == "dead" for n in added)
     if audio is not None and dead:
+        inferred = sum(n.technique_source == "mute_model" for n in added)
+        method = f"其中 {inferred} 个结合了逐弦模型。" if inferred else "扫弦范围按邻近指法推断。"
         score.warnings.append(
-            f"音频检测到 {dead} 处可能的 X 闷音，按邻近音估计代表弦，扫弦范围需校对。"
+            f"音频检测到 {len({n.beat for n in added})} 次可能的闷音，共 {dead} 个弦上 X。{method}请校对。"
         )
     if audio is None and (added or moved or skipped):
         score.warnings.append(

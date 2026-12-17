@@ -1,6 +1,7 @@
 """Standalone, bounded MusicXML 4.0 exporter for the shared score model."""
 
 import re
+from bisect import bisect_left, insort
 from collections import defaultdict
 from heapq import heappop, heappush
 from xml.etree import ElementTree as ET
@@ -91,7 +92,8 @@ def export(score) -> tuple[bytes, list[str]]:
         if note.technique:
             techniques.add(note.technique)
 
-    legato, invalid_legato = resolve(score.notes)
+    legato, slides = resolve(score.notes, warnings, events)
+    slide_stops = {target.id for target in slides.values()}
     notes_by_id = {note.id: note for note in score.notes}
     starts = defaultdict(list)
     stops = defaultdict(list)
@@ -135,6 +137,7 @@ def export(score) -> tuple[bytes, list[str]]:
     by_measure = defaultdict(lambda: defaultdict(list))
     busy = []
     free = []
+    slide_voices = {}
     voice_count = 0
     i = 0
     while i < len(events):
@@ -144,12 +147,20 @@ def export(score) -> tuple[bytes, list[str]]:
             j += 1
         while busy and busy[0][0] <= start:
             _, voice = heappop(busy)
-            heappush(free, voice)
-        if free:
-            voice = heappop(free)
+            insort(free, voice)
+        # Voices are written one at a time. Keep a slide in its source voice
+        # or a later one so a reader never encounters the stop before the start.
+        first_voice = max(slide_voices.get(events[k][2].id, 1) for k in range(i, j))
+        slot = bisect_left(free, first_voice)
+        if slot < len(free):
+            voice = free.pop(slot)
         else:
             voice_count += 1
             voice = voice_count
+        for k in range(i, j):
+            target = slides.get(events[k][2].id)
+            if target:
+                slide_voices[target.id] = voice
         heappush(busy, (end, voice))
         for pos in range(start // bar, (end - 1) // bar + 1):
             part_start = max(start, pos * bar)
@@ -263,6 +274,16 @@ def export(score) -> tuple[bytes, list[str]]:
                                 ET.SubElement(notations, "slur", type="stop", number=number)
                             for _, number in starts[source.id]:
                                 ET.SubElement(notations, "slur", type="start", number=number)
+                        # One slide per string can be open at a time. End the old
+                        # link first when a note is the middle of a slide chain.
+                        if not tied_before and source.id in slide_stops:
+                            ET.SubElement(notations, "slide", type="stop", number=str(source.string))
+                        if not tied_after and source.id in slides:
+                            ET.SubElement(notations, "slide", type="start", number=str(source.string))
+                        if source.technique == "vibrato" and not tied_before:
+                            ornaments = ET.SubElement(notations, "ornaments")
+                            for action in ("start", "stop"):
+                                ET.SubElement(ornaments, "wavy-line", type=action)
                         if source.string is not None or (
                             not tied_before
                             and (source.technique or starts[source.id] or stops[source.id])
@@ -282,16 +303,15 @@ def export(score) -> tuple[bytes, list[str]]:
                                         type="start",
                                         number=number,
                                     )
-                            if (
-                                source.technique
-                                and source.technique not in ("dead", "hammer", "pull")
-                                and not tied_before
-                            ):
-                                _text(
-                                    technical,
-                                    "other-technical",
-                                    "P.M." if source.technique == "palm_mute" else source.technique,
-                                )
+                                if source.technique == "bend" and source.bend_semitones is not None:
+                                    bend = ET.SubElement(technical, "bend")
+                                    _text(bend, "bend-alter", f"{source.bend_semitones:g}")
+                                elif source.technique == "palm_mute":
+                                    _text(technical, "other-technical", "P.M.")
+                                elif source.technique == "vibrato":
+                                    _text(technical, "other-technical", "vibrato")
+                    if source.technique == "palm_mute":
+                        _text(ET.SubElement(note, "play"), "mute", "palm")
                 cursor = offset + length
             previous_cursor = cursor
 
@@ -300,18 +320,9 @@ def export(score) -> tuple[bytes, list[str]]:
     if "dead" in techniques:
         warnings.append("闷音以无音高的 x 符头及弦品标记表示；不同软件的六线谱显示可能不同。")
     if "palm_mute" in techniques:
-        warnings.append("掌根闷音以 P.M. 文字标记，播放效果取决于软件。")
-    if invalid_legato:
-        warnings.append(f"{invalid_legato} 个击弦或勾弦缺少有效连接，未导出连线，请校对。")
+        warnings.append("掌根闷音以 P.M. 和 palm 播放标记表示，播放效果取决于软件。")
     if omitted_legato:
         warnings.append(f"{omitted_legato} 个击弦或勾弦因量化或并发连线过多无法导出，请校对。")
-    other_techniques = techniques - {"dead", "palm_mute", "hammer", "pull"}
-    if other_techniques:
-        warnings.append(
-            "技巧以文字标记保留（"
-            + ", ".join(sorted(other_techniques))
-            + "）；模型未提供目标音或幅度，无法生成完整的技巧连线或推弦量。"
-        )
     if chords:
         warnings.append("和弦名称以谱面文字保留，未转换为可移调的结构化和弦。")
     if quantized:

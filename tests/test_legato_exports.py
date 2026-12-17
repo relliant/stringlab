@@ -1,19 +1,17 @@
 import json
 import subprocess
-import sys
 from io import BytesIO
 from pathlib import Path
-from types import ModuleType
 from xml.etree import ElementTree as ET
 
 import guitarpro
 import pytest
 
+from backend.app.domain import legato
 from backend.app.domain.score import Note, Score
 from backend.app.exporters import render
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPORTS = ROOT / ".stringlab/evaluate/round12/exports"
 ALPHATAB = ROOT / "frontend/node_modules/@coderline/alphatab/dist/alphaTab.js"
 
 
@@ -36,20 +34,11 @@ def score(notes):
     return Score(title="legato", duration=10, bpm=120, notes=notes)
 
 
-@pytest.fixture
-def domain_links(monkeypatch):
-    module = ModuleType("backend.app.domain.legato")
-    module.links = lambda notes: {}
-    monkeypatch.setitem(sys.modules, "backend.app.domain.legato", module)
-    return module
-
-
-def test_chain_cross_bar_and_other_string_split(domain_links):
+def test_chain_cross_bar_and_other_string_split(tmp_path):
     a = note("a", 3, 1, 5)
     b = note("b", 4, 1, 7, "hammer")
     c = note("c", 5, 1, 5, "pull")
     other = note("other", 3.5, 1, 2, string=2)
-    domain_links.links = lambda notes: {"b": a, "c": b}
     data, warnings = render(score([a, b, c, other]), "gp5")
     song = guitarpro.parse(BytesIO(data))
     notes = [n for m in song.tracks[0].measures for beat in m.voices[0].beats for n in beat.notes]
@@ -61,8 +50,7 @@ def test_chain_cross_bar_and_other_string_split(domain_links):
 
     if not ALPHATAB.exists():
         pytest.skip("local alphaTab is not installed")
-    EXPORTS.mkdir(parents=True, exist_ok=True)
-    path = EXPORTS / "legato-chain.gp5"
+    path = tmp_path / "legato-chain.gp5"
     path.write_bytes(data)
     js = """const a = require(process.argv[1]);
 const fs = require('fs');
@@ -79,11 +67,10 @@ console.log(JSON.stringify(out));"""
     assert json.loads(result.stdout) == [[6, 5, 6, 7], [6, 7, 6, 5]]
 
 
-def test_conflict_and_quantization_do_not_misdirect(domain_links):
+def test_conflict_and_quantization_do_not_misdirect():
     a = note("a", 0, 1, 5)
     b = note("b", 1.01, 1, 7, "hammer")
     blocker = note("aa", 1.001, 1, 3)
-    domain_links.links = lambda notes: {"b": a}
     data, warnings = render(score([a, b, blocker]), "gp5")
     song = guitarpro.parse(BytesIO(data))
     notes = [n for m in song.tracks[0].measures for beat in m.voices[0].beats for n in beat.notes]
@@ -91,9 +78,8 @@ def test_conflict_and_quantization_do_not_misdirect(domain_links):
     assert any("击弦或勾弦" in w for w in warnings)
 
 
-def test_musicxml_pairs_and_printable(domain_links):
+def test_musicxml_pairs_and_printable():
     a, b, c = note("a", 0, 1, 5), note("b", 1, 1, 7, "hammer"), note("c", 2, 1, 5, "pull")
-    domain_links.links = lambda notes: {"b": a, "c": b}
     s = score([a, b, c])
     data, _ = render(s, "musicxml")
     root = ET.fromstring(data)
@@ -107,14 +93,13 @@ def test_musicxml_pairs_and_printable(domain_links):
 
 
 def test_real_domain_integration():
-    domain = pytest.importorskip("backend.app.domain.legato")
     a, b = note("a", 0, 1, 5), note("b", 1, 1, 7, "hammer")
-    assert domain.links([a, b])["b"].id == "a"
+    assert legato.links([a, b])["b"].id == "a"
     data, _ = render(score([a, b]), "musicxml")
     assert len(ET.fromstring(data).findall(".//hammer-on")) == 2
 
 
-def test_invalid_mark_is_plain_and_warned(domain_links):
+def test_invalid_mark_is_plain_and_warned():
     s = score([note("a", 0, 1, 5), note("b", 2, 1, 7, "hammer")])
     for fmt in ("gp5", "musicxml", "txt", "pdf"):
         data, warnings = render(s, fmt)

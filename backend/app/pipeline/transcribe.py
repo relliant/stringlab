@@ -154,6 +154,10 @@ def _technique(bends) -> str | None:
     b = np.asarray(bends, dtype=float)
     if not np.isfinite(b).all():
         return None
+    # A jump of more than a semitone that snaps back without crossing
+    # intermediate pitches is often another note leaking into the contour.
+    if np.max(np.diff(b)) >= 5 and np.min(np.diff(b)) <= -5 and abs(b[0] - b[-1]) < 2:
+        return None
     # Basic Pitch contour bends are in thirds of a semitone.
     smooth = np.convolve(b, np.ones(5) / 5, mode="valid")
     delta = float(np.median(smooth[-3:]) - np.median(smooth[:3]))
@@ -164,35 +168,6 @@ def _technique(bends) -> str | None:
     if np.ptp(smooth) >= 1.5 and crossings >= 4:
         return "vibrato"
     return None
-
-
-def _legato(score: Score, guitar: Path) -> None:
-    # Quiet attacks between adjacent notes on the same assigned string can
-    # suggest hammer-ons or pull-offs; these are hypotheses, not evidence of
-    # the player's actual technique.
-    previous = {}
-    with sf.SoundFile(guitar) as handle:
-        for note in sorted(score.notes, key=lambda n: n.start):
-            if note.string is None:
-                continue
-            old = previous.get(note.string)
-            previous[note.string] = note
-            if (
-                old is None
-                or note.technique is not None
-                or not 1 <= abs(note.pitch - old.pitch) <= 3
-                or not -0.02 <= note.start - old.end <= 0.09
-                or note.start < 0.05
-            ):
-                continue
-            y = _read_segment(handle, note.start - 0.04, note.start + 0.04, 11025)
-            mid = len(y) // 2
-            if mid == 0 or len(y) - mid == 0:
-                continue
-            before = float(np.sqrt(np.mean(y[:mid] ** 2)))
-            after = float(np.sqrt(np.mean(y[mid:] ** 2)))
-            if before > 0.002 and after < before * 1.25:
-                note.technique = "hammer" if note.pitch > old.pitch else "pull"
 
 
 def _infer(
@@ -444,6 +419,7 @@ def analyze(
     polyphonic_model: bool = True,
     drive_model: bool = True,
     guitar_bus: Path | None = None,
+    defer_legato: bool = False,
 ) -> Score:
     if mode not in {"auto", "mix", "fingerstyle", "chords", "solo"}:
         raise ValueError("未知转录模式")
@@ -647,10 +623,13 @@ def analyze(
     else:
         assign(score)
     progress(77, "估算演奏技巧")
-    _legato(score, Path(guitar))
     if mode in ("auto", "solo", "fingerstyle"):
         _slide_candidates(score, raw)
     if any(n.technique for n in score.notes):
         score.warnings.append("演奏技巧由起音和音高变化估计，需要人工确认。")
+    if not defer_legato:
+        from . import legato
+
+        legato.apply(score, guitar)
     progress(78, "转录完成")
     return Score.model_validate_json(score.model_dump_json())

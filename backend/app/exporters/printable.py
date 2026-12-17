@@ -42,10 +42,10 @@ def _clean(text: str) -> str:
 def _prepare(score: Score):
     if len(score.notes) + len(score.chords) > _MAX_EVENTS:
         raise ValueError(f"谱面事件过多，最多支持 {_MAX_EVENTS} 个音符和和弦")
-    legato, invalid_legato = resolve(score.notes)
+    warnings = []
+    legato, slides = resolve(score.notes, warnings)
     events = defaultdict(lambda: [[], []])
     unassigned = 0
-    techniques = False
     max_beat = 0.0
     for note in score.notes:
         max_beat = max(max_beat, note.beat + note.length)
@@ -53,7 +53,6 @@ def _prepare(score: Score):
             unassigned += 1
         else:
             events[note.beat][0].append(note)
-            techniques |= note.technique not in (None, "dead", "palm_mute", "hammer", "pull")
     for chord in score.chords:
         max_beat = max(max_beat, chord.beat)
         events[chord.beat][1].append(chord)
@@ -64,13 +63,8 @@ def _prepare(score: Score):
     if len(events) + bars > _MAX_COLUMNS:
         raise ValueError("谱面时间位置过多，无法安全导出")
 
-    warnings = []
     if unassigned:
         warnings.append(f"{unassigned} 个音符未分配弦品，未显示在六线谱中，请先校对。")
-    if techniques:
-        warnings.append("部分演奏技巧未显示；请参考原始乐谱。")
-    if invalid_legato:
-        warnings.append(f"{invalid_legato} 个击弦或勾弦缺少有效连接，未显示 H/P，请校对。")
     warnings.append("节奏以拍位和每个音符的拍数表示，未绘制传统符干；媒体时间和力度未导出。")
     if score.beats:
         warnings.append("未导出变速节拍时间映射；谱面拍位按原始数据显示。")
@@ -84,19 +78,25 @@ def _prepare(score: Score):
             mark = "x" if note.technique == "dead" else str(note.fret)
             if note.technique == "palm_mute":
                 mark += "(PM)"
+            elif note.technique == "vibrato":
+                mark += "~"
+            elif note.id in slides:
+                mark += "/" if slides[note.id].fret > note.fret else "\\"
+            elif note.technique == "bend" and note.bend_semitones is not None:
+                mark += f"b+{_number(note.bend_semitones)}"
             elif note.id in legato:
                 mark = ("H" if note.technique == "hammer" else "P") + mark
             strings[note.string - 1].append(mark)
             lengths.append(f"{note.string}={_number(note.length)}")
         conflicts |= any(len(s) > 1 for s in strings)
         cells = [_number(beat + 1), "/".join(_clean(c.name) for c in chords), ",".join(lengths)] + [
-            "/".join(s) for s in strings
+            ",".join(s) for s in strings
         ]
         if any(len(cell) > _MAX_CELL for cell in cells):
             raise ValueError("同一拍的事件过多，无法安全排版")
         by_bar[int(beat // score.meter)].append(cells)
     if conflicts:
-        warnings.append("同一拍同一弦存在多个音符，以斜线列出，请校对冲突。")
+        warnings.append("同一拍同一弦存在多个音符，以逗号分隔，请校对冲突。")
     return bars, by_bar, warnings
 
 
@@ -107,6 +107,7 @@ def _metadata(score: Score) -> list[str]:
         "调弦（1弦至6弦，MIDI）: " + " ".join(map(str, score.tuning)),
         "拍位从 1 开始；时值中的“弦=拍数”表示该音符持续的四分音符拍数。",
         "x 表示闷音；(PM) 表示有音高的掌根闷音；H/P 表示连接到该音的击弦/勾弦。",
+        "品位后的 / 表示上滑，\\ 表示下滑，均滑至同弦下一音。b+ 后为推弦的半音数，~ 表示揉弦。",
     ]
 
 

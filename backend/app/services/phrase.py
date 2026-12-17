@@ -3,6 +3,7 @@
 import itertools
 import re
 
+from ..domain.legato import endpoints
 from ..domain.score import STANDARD, Note, Score
 from ..pipeline.fretting import assign
 from . import phrase_ranker, qwen
@@ -33,6 +34,8 @@ def _window(score: Score, target: str):
     after = [n for n in ordered if n.beat >= right]
     boundary = [n for n in before if n.beat + n.length > left]
     boundary.extend(n for n in after if n.beat < end)
+    linked = endpoints(score.notes)
+    notes = [n.model_copy(update={"locked": True}) if n.id in linked else n for n in notes]
     return left, right, notes, boundary, before[-2:] + after[:2]
 
 

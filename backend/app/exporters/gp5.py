@@ -70,7 +70,7 @@ def export(score: Score) -> tuple[bytes, list[str]]:
     # Resolve overlapping notes on the same string deterministically: the next
     # attack cuts the previous note. Simultaneous attacks retain the first.
     by_string = [[] for _ in range(6)]
-    missing = quantized = collisions = techniques = 0
+    missing = quantized = collisions = 0
     for note in score.notes:
         if note.string is None:
             missing += 1
@@ -97,44 +97,14 @@ def export(score: Score) -> tuple[bytes, list[str]]:
                     continue
                 previous[1] = item[0]
             starts[item[0]].append(item)
-            ends[item[1]].append(item)
             previous = item
-    # Ends can have changed while resolving overlap; rebuild them after trimming.
-    ends.clear()
-    for items in starts.values():
-        for item in items:
-            ends[item[1]].append(item)
-            if item[2].technique in ("slide", "bend"):
-                techniques += 1
+    # Build ends after trimming overlaps.
+    for item in itertools.chain.from_iterable(starts.values()):
+        ends[item[1]].append(item)
     if collisions:
         warnings.append(f"{collisions} 处同弦重叠已截短或省略。")
-    if techniques:
-        warnings.append(f"{techniques} 个滑音或推弦技巧缺少目标或幅度，未导出。")
-    links, invalid_legato = resolve(score.notes)
-    retained = {item[2].id: item for items in starts.values() for item in items}
-    notes_by_id = {note.id: note for note in score.notes}
-    outgoing = {}
-    omitted = 0
-    for target_id, source in links.items():
-        target = notes_by_id[target_id]
-        src_item = retained.get(source.id)
-        dst_item = retained.get(target_id)
-        # A GP hammer flag points to the next same-string note. The last
-        # source segment must end exactly where the destination starts.
-        if (
-            src_item is None
-            or dst_item is None
-            or source.string != target.string
-            or src_item[1] != dst_item[0]
-            or src_item[0] >= dst_item[0]
-        ):
-            omitted += 1
-            continue
-        outgoing[source.id] = dst_item[0]
-    if invalid_legato:
-        warnings.append(f"{invalid_legato} 个击弦或勾弦缺少有效连接，按普通音导出，请校对。")
-    if omitted:
-        warnings.append(f"{omitted} 个击弦或勾弦因量化或同弦冲突无法安全导出，按普通音导出，请校对。")
+    links, slides = resolve(score.notes, warnings, itertools.chain.from_iterable(starts.values()))
+    outgoing = {source.id for source in links.values()}
     if any(note.technique == "dead" for note in score.notes):
         warnings.append("GP5 闷音仅在起始拍击一次；拆分节拍后的剩余时值不延音。")
 
@@ -208,12 +178,28 @@ def export(score: Score) -> tuple[bytes, list[str]]:
                 )
                 if pos in chord_text:
                     beat.text = chord_text[pos]
-                for string, (start, _, note) in sorted(sounding.items()):
+                for string, (start, end, note) in sorted(sounding.items()):
+                    # Both GP link flags point to the next note on this string.
+                    last = pos + units == end
                     effect = gp.NoteEffect(
                         vibrato=note.technique == "vibrato" and pos == start,
                         palmMute=note.technique == "palm_mute",
-                        hammer=outgoing.get(note.id) == pos + units,
+                        hammer=last and note.id in outgoing,
                     )
+                    if last and note.id in slides:
+                        effect.slides = [gp.SlideType.shiftSlideTo]
+                    if pos == start and note.technique == "bend" and note.bend_semitones is not None:
+                        # GP5 stores 25 units per quarter tone, PyGuitarPro points count steps.
+                        steps = round(note.bend_semitones * 2)
+                        effect.bend = gp.BendEffect(
+                            type=gp.BendType.bend,
+                            value=steps * 25,
+                            points=[
+                                gp.BendPoint(0, 0),
+                                gp.BendPoint(8, steps),
+                                gp.BendPoint(gp.BendEffect.maxPosition, steps),
+                            ],
+                        )
                     beat.notes.append(
                         gp.Note(
                             beat=beat,

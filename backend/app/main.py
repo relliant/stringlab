@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import store, worker
+from .domain.legato import validate_edit
 from .domain.score import Score
 from .pipeline import separation
 from .pipeline.media import probe
@@ -72,11 +73,12 @@ def example():
 
 @app.get("/api/status")
 def status():
-    from .pipeline import attacks, overdrive, polyphonic, string_context, timbre
+    from .pipeline import attacks, mute_model, overdrive, polyphonic, string_context, timbre
     from .services import phrase_ranker
 
     return {
         "phrase_ranker": phrase_ranker.load() is not None,
+        "mute_model": mute_model.load() is not None,
         "attack_model": attacks.load() is not None,
         "polyphonic_model": polyphonic.load() is not None,
         "string_model": timbre.available(),
@@ -245,6 +247,7 @@ def save(pid: str, base: int, score: Score):
         # Preserve the picking order within each quantized chord. A fingering
         # edit or undo must not reorder a descending stroke by pitch.
         score.notes.sort(key=lambda n: n.beat)
+        validate_edit(score.notes, store.score_at(c, pid, base).notes)
         occupied = {}
         for n in score.notes:
             if n.string:

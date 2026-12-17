@@ -7,6 +7,7 @@ import sys
 import traceback
 
 from . import store
+from .domain.legato import LEGATO, endpoints, reserved
 from .domain.score import Score
 from .pipeline import media
 
@@ -31,13 +32,14 @@ def merge_region(current: Score, candidate: Score, region):
             return len(b) - 1 + (t - b[-1]) * current.bpm / 60
         return max(0, (t - (b[0] if b else 0)) * current.bpm / 60)
 
-    kept = [n for n in current.notes if n.locked or n.source == "manual" or not lo <= n.start < hi]
+    preserve = reserved(current.notes, lo, hi)
+    kept = [n for n in current.notes if n.id in preserve]
     from bisect import bisect_left
     from collections import defaultdict
     from uuid import uuid4
 
     locked = {n.id: n.locked for n in kept}
-    edited = {n.id: n.start for n in kept if n.locked or n.source == "manual"}
+    edited = {n.id: n.start for n in kept if lo <= n.start < hi or n.locked or n.source == "manual"}
     anchors = defaultdict(list)
     for n in sorted(kept, key=lambda x: x.start):
         if n.id in edited and n.technique != "dead":
@@ -77,6 +79,9 @@ def merge_region(current: Score, candidate: Score, region):
         grid = 8 if index in rapid else 4
         n.beat = round(beat(n.start) * grid) / grid
         n.length = max(1 / grid, round(beat(n.end) * grid) / grid - n.beat)
+        if n.technique in LEGATO or n.slide_to or n.technique_source == "tab":
+            n.technique = n.legato_from = n.technique_confidence = None
+            n.technique_source = n.slide_to = n.bend_semitones = None
         n.string = n.fret = n.visual_evidence = None
         if current.tuning != candidate.tuning or current.capo != candidate.capo:
             n.string_scores = None
@@ -134,10 +139,11 @@ def video_assist(score, video, opt, progress):
         return score
 
 
-def stroke_assist(score, guitar, video, section, progress):
+def stroke_assist(score, guitar, video, section, progress, *, covered=None):
     from .pipeline import mutes, strokes
 
     read_tab = False
+    frames = []
     if video:
         try:
             from .pipeline import tab_mutes
@@ -150,7 +156,7 @@ def stroke_assist(score, guitar, video, section, progress):
             end = min(score.duration, hi + margin) + score.video_offset
 
             def report(fraction):
-                progress(91 + int(3 * fraction), "核对画面六线谱的 X 和八度双音")
+                progress(91 + int(3 * fraction), "核对附谱的闷音、八度和演奏技巧")
 
             frames = list(tab_mutes.views(video, start, end, report))
             marks, shapes = tab_mutes.decode(frames, score)
@@ -173,13 +179,30 @@ def stroke_assist(score, guitar, video, section, progress):
             detect_x=not read_tab,
             progress=lambda f: progress(94 + int(2 * f), "辨别 X 闷音和掌根闷奏"),
         )
-        return Score.model_validate_json(trial.model_dump_json())
+        score = Score.model_validate_json(trial.model_dump_json())
     except Cancelled:
         raise
     except Exception:  # noqa: BLE001 - retain all previous detections
         traceback.print_exc()
         score.warnings.append("音频闷音检测失败，已保留原谱。")
-        return score
+    if frames:
+        try:
+            from .pipeline import tab_apply
+
+            progress(95, "用音高和占弦情况核对附谱技巧")
+            symbols = tab_mutes.techniques(frames, score)
+            if symbols:
+                trial = score.model_copy(deep=True)
+                if tab_apply.apply(trial, symbols, guitar, section):
+                    score = Score.model_validate_json(trial.model_dump_json())
+                    if covered is not None:
+                        covered.update(tab_mutes.legato_coverage(frames, score))
+        except Cancelled:
+            raise
+        except Exception:  # noqa: BLE001 - retain successful strokes and pitches
+            traceback.print_exc()
+            score.warnings.append("附谱技巧未能确认，保留已有弦品与闷音。")
+    return score
 
 
 def process(pid, run):
@@ -242,6 +265,7 @@ def process(pid, run):
         string_model=opt.string_model,
         polyphonic_model=opt.polyphonic_model,
         guitar_bus=guitar_bus,
+        defer_legato=True,
         progress=progress,
     )
     score.track = opt.track
@@ -262,11 +286,32 @@ def process(pid, run):
         # Merge first so that visual reservations include locked and out-of-region notes.
         current.video_offset = score.video_offset
         score = merge_region(current, score, opt.section)
+    linked = endpoints(score.notes) if opt.section else set()
+    temporary = {n.id for n in score.notes if n.id in linked and not n.locked}
+    for note in score.notes:
+        if note.id in temporary:
+            note.locked = True
     video = None
     if opt.track != "overdub" and p["video"] and synced and (opt.corners or opt.auto_fretboard):
         video = folder / "video.mp4"
         score = video_assist(score, video, opt, progress)
-    score = stroke_assist(score, guitar, video, opt.section, progress)
+    covered = set()
+    score = stroke_assist(score, guitar, video, opt.section, progress, covered=covered)
+    from .pipeline import legato
+
+    progress(96, "核对逐弦起音和击勾弦连接")
+    trial = score.model_copy(deep=True)
+    try:
+        legato.apply(trial, guitar, opt.section, covered=covered)
+        score = Score.model_validate_json(trial.model_dump_json())
+    except Cancelled:
+        raise
+    except Exception:  # noqa: BLE001 - keep all pitches and mutes if the optional pass fails
+        traceback.print_exc()
+        score.warnings.append("击勾弦检测失败，已保留原谱。")
+    for note in score.notes:
+        if note.id in temporary:
+            note.locked = False
     score.warnings.extend(warnings)
     score.warnings = score.warnings[:100]
     progress(96, "保存谱面与候选")

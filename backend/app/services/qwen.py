@@ -11,6 +11,7 @@ import httpx
 from dotenv import dotenv_values
 from pydantic import Field, ValidationError
 
+from ..domain.legato import endpoints
 from ..domain.score import Entity, Score
 
 
@@ -162,6 +163,8 @@ def advise(score: Score, req: Request):
     n = next((x for x in score.notes if x.id == req.note_id), None)
     if n is None:
         raise ValueError("音符不存在")
+    if n.id in endpoints(score.notes):
+        raise ValueError("该音已连接击勾弦，请先取消目标音技巧再单独调整弦品")
     if n.technique == "dead":
         raise ValueError("X 闷音没有固定音高，请直接选择琴弦")
     around = [

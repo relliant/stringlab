@@ -4,6 +4,7 @@ Never use a static printed score as a time reference. The staff, selected
 measure and moving cursor must agree over multiple frames and measures.
 """
 
+import itertools
 from collections import defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
@@ -14,6 +15,8 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d
 from scipy.signal import find_peaks
 
+from . import tab_symbols
+
 
 @dataclass(frozen=True)
 class View:
@@ -23,6 +26,7 @@ class View:
     cursor: float
     marks: tuple[tuple[int, int, float], ...]
     pairs: tuple[tuple[int, int, int, int, int, float], ...] = ()
+    symbols: tuple[tuple[int, int, str, int, int, int, float], ...] = ()
 
 
 @lru_cache(maxsize=32)
@@ -184,7 +188,12 @@ def _view(frame, t, staff):
         for x, s, p, cue in found
         if not cue or not any(not other and abs(xx - x) <= 2 for xx, _, _, other in found)
     )
-    return View(t, left, right, cursor, marks, tuple(_pairs(gray, top, gap, cursor)))
+    try:
+        symbols = tab_symbols.read(gray, top, gap, left, right, cursor)
+    except (cv2.error, OSError, ValueError, RuntimeError, ImportError):
+        # A missing font or failed optional matcher must not discard X/octaves.
+        symbols = ()
+    return View(t, left, right, cursor, marks, tuple(_pairs(gray, top, gap, cursor)), symbols)
 
 
 def views(path, start, end, progress=None):
@@ -280,6 +289,38 @@ def _alignment(frames, score, strokes):
             return None
         coarse += np.angle(phase) * grid / (2 * np.pi)
     return float(coarse - origin), grid
+
+
+def techniques(frames, score):
+    if not any(v.symbols for v in frames):
+        return []
+    timing = _alignment(frames, score, list(_crossings(frames)) or list(_crossings(frames, True)))
+    return tab_symbols.decode(frames, *timing) if timing else []
+
+
+def legato_coverage(frames, score):
+    """Only prefer written H/P where letters are legible and the cursor moves."""
+    anchors = [
+        n.beat for n in score.notes if n.technique_source == "tab" and n.technique in ("hammer", "pull")
+    ]
+    if len(anchors) < 2:
+        return set()
+    timing = _alignment(frames, score, list(_crossings(frames)) or list(_crossings(frames, True)))
+    if not timing:
+        return set()
+    shift, grid = timing
+    covered = set()
+    for a, z in itertools.pairwise(frames):
+        dt = z.time - a.time
+        if (
+            0 < dt <= 0.215
+            and z.cursor - a.cursor > 10 * dt
+            and abs(a.left - z.left) < 4
+            and abs(a.right - z.right) < 4
+        ):
+            covered.update(round((t + shift) / grid) / 4 for t in (a.time, z.time))
+    nearby = {beat + i / 4 for beat in anchors for i in range(-12 * score.meter, 12 * score.meter + 1)}
+    return covered & nearby
 
 
 def decode(frames, score):

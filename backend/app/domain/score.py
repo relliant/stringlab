@@ -37,10 +37,25 @@ class Note(Entity):
     visual_evidence: Literal["tip", "hand", "context", "phrase", "range"] | None = None
     candidates: list[Position] = Field(default_factory=list, max_length=6)
     technique: Literal["slide", "bend", "hammer", "pull", "vibrato", "dead", "palm_mute"] | None = None
+    legato_from: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    technique_confidence: float | None = Field(default=None, ge=0, le=1)
+    technique_source: Literal["tab", "mute_model"] | None = None
+    slide_to: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    bend_semitones: float | None = Field(default=None, ge=0.5, le=4, multiple_of=0.5)
     locked: bool = False
 
     @model_validator(mode="after")
     def check(self):
+        if self.bend_semitones is not None and self.technique != "bend":
+            raise ValueError("只有推弦可以指定幅度")
+        if self.technique_source and (
+            not self.technique or (self.technique_source == "mute_model" and self.technique != "dead")
+        ):
+            raise ValueError("技巧与识别来源不符")
+        if self.slide_to is not None and (self.technique != "slide" or self.slide_to == self.id):
+            raise ValueError("滑音目标须为另一个音符")
+        if self.legato_from is not None and self.technique not in ("hammer", "pull"):
+            raise ValueError("只有击弦和勾弦可以指定来源音")
         if self.end <= self.start or (self.string is None) != (self.fret is None):
             raise ValueError("音符时长或弦品无效")
         if self.technique == "dead" and (self.string is None or self.fret != 0):
@@ -100,6 +115,12 @@ class Score(Entity):
                 self.tuning[n.string - 1] + self.capo + n.fret != n.pitch or n.fret + self.capo > 24
             ):
                 raise ValueError("弦品与音高不一致")
+        if any(n.slide_to for n in self.notes):
+            from .legato import slides
+
+            valid = slides(self.notes)
+            if any(n.slide_to and n.id not in valid for n in self.notes):
+                raise ValueError("滑音须连接同弦紧邻、品位不同且时值相接的两个实音")
         if any(c.beat > self.duration * 5 + 16 for c in self.chords):
             raise ValueError("和弦超出曲长")
         return self
